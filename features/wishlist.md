@@ -156,7 +156,7 @@ Status key: `Covered (Native)` (specified in Sharbh), `Partial (Upgrade)` (found
 | Deterministic offline session replay | SecOps needs replay of tool I/O and policy inputs without new LLM calls | [S50](#7-verified-source-index) | `Covered (Native)` | `srx-debug`, `srx-audit.db` |
 | Line-level `AI blame` provenance | Probabilistic detectors fail; teams need Git-native authorship metadata | [S51](#7-verified-source-index) | `Covered (Native)` | `srx-vcs` (`ai_blame_spans`) |
 | Distinct non-human identity and scoped tokens | Shared human creds blur audit trails (OWASP `ASI03`) | [S52](#7-verified-source-index) | `Covered (Native)` | `srx-policy`, `srx-sandbox` |
-| Signed team policy-as-code firewall | Prompt rules fail under injection; teams need signed `Cedar`/`OPA` | [S53](#7-verified-source-index) | `Covered (Native)` | `srx-policy` |
+| Signed team policy-as-code firewall | Prompt rules fail under injection; teams need signed `Cedar` policies | [S53](#7-verified-source-index) | `Covered (Native)` | `srx-policy` |
 | Untrusted repo config gating | Checked-in `.mcp` or agent dirs execute code on repo open | [S54](#7-verified-source-index) | `Covered (Native)` | `srx-kernel` (`TrustedRepoHead`) |
 | Cryptographic skill and MCP pinning | Unpinned plugins create supply-chain risk (OWASP `ASI04`) | [S55](#7-verified-source-index) | `Covered (Native)` | `srx-wasm`, `srx-verify` (`sigstore`) |
 | ZDR, pre-egress redaction, BYO-VPC microVMs | Multi-tenant SaaS exposes proprietary code and PII | [S56](#7-verified-source-index) | `Covered (Native)` | `srx-sandbox`, `srx-cluster` |
@@ -217,7 +217,7 @@ Developers explicitly ask ADE builders to stop shipping these patterns:
 | Opaque throttling and silent model downgrades | Peak-hour swaps to weaker models, 3–5 h lockouts, mid-task cutoffs | [S85](#7-verified-source-index), [S86](#7-verified-source-index) | Explicit model pins, `Retry-After` display, zero silent swaps |
 | Popup spam and marketing nags inside editors | Upgrade banners, intrusive modals, and surprise auto-renewals | [S86](#7-verified-source-index), [S73](#7-verified-source-index) | Zero ads, zero SaaS upsells, calm progressive disclosure |
 | Proxy-gated "fake BYOK" and blocked `localhost` | Sending API-key traffic through vendor clouds; no airgap local inference | [S7](#7-verified-source-index) | Direct `opencode-ai` transport + `AirgapLocal` default |
-| All-or-nothing prompt storms vs YOLO mode | Trivial `ls` nags vs unsafe `dangerouslyDisableSandbox` bypasses | [S16](#7-verified-source-index) | Three control axes + Z3-checked `Cedar` policy |
+| All-or-nothing prompt storms vs YOLO mode | Trivial `ls` nags vs unsafe `dangerouslyDisableSandbox` bypasses | [S16](#7-verified-source-index) | Three control axes + `cvc5`-checked `Cedar` policy |
 | Global mutable shared memory across agents | Parallel boards cause race conditions, stale reads, and 409 retry loops | [S87](#7-verified-source-index) | Immutable `srx-proto` handoff envelopes + `TrustRank` |
 | Self-grading agents and AI-on-AI nitpick loops | Same model grades its own PR; verbose bots duplicate linter rules | [S88](#7-verified-source-index), [S66](#7-verified-source-index) | Independent `srx-oracle` + `Bucket D` precedence |
 | Always-on browser MCP context flooding | 25–30+ schemas and full DOM dumps burn 100K+ tokens per flow | [S89](#7-verified-source-index) | Lazy `SKILL.md` stubs + `CAS` delta snapshots |
@@ -264,7 +264,7 @@ All `14` gap items (`W-01`–`W-14`) and `12` upgrade items (`U-01`–`U-12`) ar
 | `U-02` | Four-mode path-glob rules loader | `specs/agent.md` | Support `alwaysApply`, glob, relevance, and manual modes on `AGENTS.md` / `.srx/rules/`. |
 | `U-03` | LSP vs `Zeta2` `Tab` arbitration | `specs/surfaces.md` | Explicit keybind priority so dropdown menus and edit predictions never collide. |
 | `U-04` | Instant `<200 ms` cancel + stdin prompt detector | `specs/pty.md` | Detect stalled `y/n` reads via PTY wait state and surface prompt card immediately. |
-| `U-05` | Lazy MCP search, per-mode allowlist, prompts/resources | `specs/agent.md` | Add server prompt templates and per-mode server filters to `rmcp` integration. |
+| `U-05` | Lazy MCP search, per-mode allowlist, prompts/resources | `specs/agent.md` | Add server prompt templates and per-mode server filters to clean-room `srx-mcp`. |
 | `U-06` | `PreCompress` hook and 1M+ ceiling guard | `specs/agent.md` | Fire deterministic snapshot hook before trim; clamp trigger below provider HTTP 400 cap. |
 | `U-07` | Full `/context` audit and token/sec speed meter | `specs/surfaces.md` | Show exact bytes/tokens for system prompt, skills, memory, and deferred MCP docs. |
 | `U-08` | Authoritative remote approval sync | `specs/kernel.md` | Bind signed mobile/web card approvals so backend classifiers never override them. |

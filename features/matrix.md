@@ -9,11 +9,11 @@
 
 Status markers: `Native` (built-in pure Rust), `Plugin` (requires third-party add-on), `Partial` (limited scope), `Cloud` (hosted service required), `External` (separate runtime or CLI), and `None` (absent).
 
-For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4`, and the swarm lifecycle (`FF-001`–`FF-136` plus refused anti-features), see [freeze.md](./freeze.md). For the generated catalog of all analyzed `dossiers/` tools, ADE pain points, feature requests, and `pending-approval` items, see [unified.md](./unified.md) (`cargo xtask track`).
+For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4`, `Zed`, `T3 Code`, and converged ADRs (`FF-001`–`FF-269` plus refused anti-features), see [freeze.md](./freeze.md). For the generated catalog of all analyzed `dossiers/` tools, ADE pain points, feature requests, and `pending-approval` items, see [unified.md](./unified.md) (`cargo xtask track`).
 
 ---
 
-## 1. Master Cross-ADE Feature Matrix (15 Domains, 78 Features)
+## 1. Master Cross-ADE Feature Matrix (19 Domains, 125+ Features)
 
 ### 1.1 GPU Terminal and Persistent Multiplexer
 
@@ -76,7 +76,7 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 | Feature | Sharbh (Pure Rust) | Zed / RSCode | Cursor / Windsurf | OpenCode + OmO | Orca | Claude Code / Codex | Warp / Wave | Sharbh Owner and Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Three orthogonal control axes | `Native` | `None` | `None` | `None` | `None` (Full Access default) | `Partial` | `None` | `srx-sandbox` ([spec](./security.md)) |
-| Z3-checked `Cedar` + deny-wins `OPA` | `Native` | `None` | `None` | `None` | `None` (fail-open hooks) | `None` | `None` | `srx-sandbox` ([spec](./security.md)) |
+| `cvc5`-checked `Cedar` policy gate | `Native` | `None` | `None` | `None` | `None` (fail-open hooks) | `None` | `None` | `srx-sandbox` ([spec](./security.md)) |
 | Local-CA credential-injecting proxy | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-sandbox` ([spec](./security.md)) |
 | SSRF CIDR block + DNS rebinding pin | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-sandbox` ([spec](./security.md)) |
 | Untrusted-read taint egress forbid | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-sandbox` ([spec](./security.md)) |
@@ -90,7 +90,7 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 | `Bucket D` / `Bucket N` separation | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-oracle` ([spec](./verification.md)) |
 | Three risk-tiered verification lanes | `Native` | `None` | `None` | `Partial` | `None` | `None` | `None` | `srx-verify` ([spec](./verification.md)) |
 | Eight `VerificationEnvelope` statuses | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-verify` ([spec](./verification.md)) |
-| `Verus` / `Lean 4` / `Kani` / `Z3` bridge | `External` (`Interop`) | `None` | `None` | `None` | `None` | `External` | `None` | `srx-verify` ([spec](./verification.md)) |
+| `Verus` / `Lean 4` / `Kani` / `cvc5` bridge | `External` (`Interop`) | `None` | `None` | `None` | `None` | `External` | `None` | `srx-verify` ([spec](./verification.md)) |
 | Append-only hash-chained `srx-audit.db` | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srxd` ([spec](./verification.md)) |
 
 ### 1.8 Native VCS, Git 3.0, Worktrees, and Refinery
@@ -107,8 +107,8 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 
 | Feature | Sharbh (Pure Rust) | Zed / RSCode | Cursor / Windsurf | OpenCode + OmO | Orca | Claude Code / Codex | Warp / Wave | Sharbh Owner and Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Pure-Rust `opencode-ai` (38 providers) | `Native` | `Partial` | `Cloud` | `Native` | `Partial` | `None` (vendor lock) | `Cloud` | `srx-llm` (`ADR-0006`) |
-| `mistral.rs` / `llama-server` / `mlx-lm` | `Native` / `External` | `Partial` (Ollama) | `None` | `Partial` (Ollama) | `None` | `None` | `None` | `srx-llm` ([spec](./compute.md)) |
+| Pure-Rust `srx-llm` catalog (`42` providers) | `Native` | `Partial` | `Cloud` | `Native` | `Partial` | `None` (vendor lock) | `Cloud` | `srx-llm` (`ADR-0006`) |
+| `candle-*` / `llama-server` / `mlx-lm` | `Native` / `External` | `Partial` (Ollama) | `None` | `Partial` (Ollama) | `None` | `None` | `None` | `srx-llm` ([spec](./compute.md)) |
 | `llguidance` constrained decoding | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-llm` ([spec](./compute.md)) |
 | Host VRAM lease + 5 s unload ack | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-kernel` ([spec](./compute.md)) |
 | Local distillation and router tuning | `Native` / `External` | `None` | `Cloud` | `None` | `None` | `None` | `None` | `srx-llm` ([spec](./compute.md)) |
@@ -117,9 +117,9 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 
 | Feature | Sharbh (Pure Rust) | Zed / RSCode | Cursor / Windsurf | OpenCode + OmO | Orca | Claude Code / Codex | Warp / Wave | Sharbh Owner and Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `loro` CRDT (Eg-walker [`2409.14252v1`](https://arxiv.org/abs/2409.14252v1)) | `Native` | `Native` (custom CRDT) | `None` | `None` | `None` | `None` | `None` | `srx-collab` (`ADR-0002`) |
+| Clean-room `LocalCrdtStore` (`ADR-0040`) | `Native` | `Native` (custom CRDT) | `None` | `None` | `None` | `None` | `None` | `srx-collab` (`ADR-0002`) |
 | `iroh` QUIC P2P mesh (no SaaS required) | `Native` | `Cloud` (Zed server) | `Cloud` | `None` | `Cloud` (`orca-cloud`) | `None` | `Cloud` | `srx-collab` ([spec](./collaboration.md)) |
-| Built-in text, audio, and video rooms | `Native` (`webrtc-rs`) | `Native` (audio/screen) | `None` | `None` | `None` | `None` | `None` | `srx-collab` ([spec](./collaboration.md)) |
+| Built-in text, audio, and video rooms | `Native` (`iroh` A/V) | `Native` (audio/screen) | `None` | `None` | `None` | `None` | `None` | `srx-collab` ([spec](./collaboration.md)) |
 | Offline-queued `iroh` mailboxes | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-collab` ([spec](./collaboration.md)) |
 | Optional `livekit-webrtc` team rooms | `External` | `Native` (LiveKit) | `None` | `None` | `None` | `None` | `None` | `srx-collab` ([spec](./collaboration.md)) |
 
@@ -137,7 +137,7 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 | Feature | Sharbh (Pure Rust) | Zed / RSCode | Cursor / Windsurf | OpenCode + OmO | Orca | Claude Code / Codex | Warp / Wave | Sharbh Owner and Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Built-in `SKILL.md` progressive loader | `Native` | `Partial` | `Partial` | `Native` | `Native` | `Native` | `Partial` | `srx-agent` ([spec](./tokens.md)) |
-| `srx-lint` (`harper-core`, STE-100) | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-verify` ([spec](./verification.md)) |
+| `srx-lint` (STE-100; optional `harper-core`) | `Native` | `None` | `None` | `None` | `None` | `None` | `None` | `srx-verify` ([spec](./verification.md)) |
 | SHA-256 `instruction_blob` delta sync | `Native` | `None` | `None` | `Native` | `None` | `None` | `None` | `srx-agent` ([spec](./tokens.md)) |
 | `ADEMark`, `ADE-bench`, `adebench` CI | `External` (`Interop`) | `None` | `None` | `None` | `None` | `None` | `None` | `srx-verify` ([spec](./tokens.md)) |
 | `models.dev` offline cost catalog | `Native` (`Foundation`) | `Partial` | `Cloud` | `Native` | `Partial` | `None` | `Cloud` | `srx-llm` ([spec](./auth.md)) |
@@ -148,7 +148,7 @@ For the locked pre-code feature freeze across `ORCA`, `RSCode`, `OpenCode v2.6.4
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | Four single-writer SQLite DBs | `Native` | `Partial` | `Partial` | `Partial` (single DB) | `Partial` | `None` | `Partial` | `srxd` ([spec](./vcs.md)) |
 | `DbBranchProvider` (`Dolt` / `Neon`) | `External` (`Interop`) | `None` | `None` | `None` | `None` | `External` (MCP) | `None` | `srx-vcs` ([spec](./vcs.md)) |
-| Embedded `duckdb` local telemetry | `Native` (`Foundation`) | `None` | `None` | `None` | `None` | `None` | `None` | `srx-telemetry` ([spec](./compute.md)) |
+| Rotating JSONL + opt-in OTLP/HTTP JSON (`SARIF`) | `Native` (`Foundation`) | `None` | `None` | `None` | `None` | `None` | `None` | `srx-telemetry` ([spec](./compute.md)) |
 
 ### 1.14 Routed Remote Compute, Cluster Burst, and Zero-K8s-Tax Continuum
 
@@ -326,20 +326,20 @@ Dossiers: [Sublime Text](../dossiers/sublime-text/README.md) | [Neovim](../dossi
 
 | Binary | Idle RSS Budget (16 GB Host) | Primary Owned Feature Specs | Verification Lane |
 | :--- | :--- | :--- | :--- |
-| `srxd` | `<50 MB` (`<150 ms` start) | Orchestration DAG, `srx-vcs`, `srx-sandbox` proxy, 4 DB outbox, 5 breakers | `Tier 0` + `Tier 1` (`turmoil`, `Miri`, `Z3`) |
+| `srxd` | `<50 MB` (`<150 ms` start) | Orchestration DAG, `srx-vcs`, `srx-sandbox` proxy, 4 DB outbox, 5 breakers | `Tier 0` + `Tier 1` (`turmoil`, `Miri`, `cvc5`) |
 | `srx-pty` | `<15 MB` base (`<50 ms` start) | Terminal mux, `OSC 133`/`7501`/`7577`, PTY noise filter (`RTK`-class) | `Tier 0` + `Tier 1` (`proptest`) |
 | `srx-oracle` | `<30 MB` idle | Blind holdouts, `Bucket D`/`N`, `srx-oracle.db`, `AuthorView`/`AuditorView` | Isolated mount/K8s NS |
 | `srx-agent` | `<40 MB` idle | Token compaction, `CAS`, `read_cas_span`, `SKILL.md`, EGM, advisory sidecar | `Tier 0` + `ADEMark` |
 | `srx-index` | `<30 MB` idle (`400 MB–2 GB` LSP) | SQLite FTS5/`sqlite-vec`, `Tree-sitter`, `SCIP`, payload virtualization | `Tier 0` + `Tier 1` |
-| `srx-llm` | `<50 MB` manager + VRAM lease | `opencode-ai` (38 providers), `sticky-cache` auth pool, local LLMs, `llguidance` | `Tier 0` + `tear-pbt` |
-| `srx-verify` | `<40 MB` idle | `srx-lint`, `ast-grep-core`, `Z3`, DST, `sigstore`, proof bridges | `Tier 0`–`Tier 2` |
+| `srx-llm` | `<50 MB` manager + VRAM lease | `42`-provider catalog, `sticky-cache` auth pool, `candle-*` local LLMs, `llguidance` | `Tier 0` + `tear-pbt` |
+| `srx-verify` | `<40 MB` idle | `srx-lint`, `ast-grep-core`, `cvc5`, DST, `sigstore`, proof bridges | `Tier 0`–`Tier 2` |
 | `srx-voice` | `10–15 MB` VAD (`1.5–2 GB` active) | `Silero VAD`, on-demand `Parakeet INT8`, `Non-Reversible` confirm gate | `Tier 0` + latency bench |
-| `srx-collab` | `<40 MB` idle | `iroh 1.7` QUIC, `loro 1.20` (`MIT`), `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `webrtc`/`str0m` | `Tier 1` (`turmoil`) |
+| `srx-collab` | `<40 MB` idle | `iroh 1.7` QUIC, `LocalCrdtStore` (`ADR-0040`), `iroh-blobs 0.105` + opt-in `blob-bt` (`BEP 52`), `iroh` A/V | `Tier 1` (`turmoil`) |
 | `srx-wasm` | `<25 MB` idle (`v0.4.0`) | `WASI 0.3` (`wasmtime >= 48.0.12` AOT `.cwasm`; `psychoscript` cut) | `Tier 1` + sandbox test |
-| `srx-webview` | Lazy (`0 MB` idle, `v0.2.0`) | Out-of-process browser, visual PDF, and `srx-design` host | Zero `libwebkit` in `srx-ui` |
+| `srx-webview` | Lazy (`0 MB` idle, `v0.1.0` `0F` / `ADR-0040`) | Out-of-process browser, visual PDF, and `srx-design` host | Zero `libwebkit` in `srx-ui` |
 | `srx-bots` | `<30 MB` idle (`v0.2.0`) | Pure-Rust self-hosted webhooks, `SOUL.md`/`MEMORY.md`, Slack/Linear/GitHub bridges | `TrustRank` + `Cedar` tests |
 | `srx-computer` | Lazy (`0 MB` idle, `v0.4.0`) | Pure-Rust 3-OS AX/UIAutomation/AT-SPI + iOS/Android emulator pane | OS permission + `Cedar` tests |
 | `srx-cluster` | `<50 MB` idle (not spawned offline) | 9 local-default traits, `kube-rs`, `async-nats`, `SPIFFE`, `kagent` CRDs | CI `cargo tree` wall |
 | `srx-ui` / `srx-tui` | `<= 180 MiB` PSS (`<= 250 MiB` `VmRSS` @ `1440p`) / `<30 MB` TUI | `v0.1.0` 3-OS Desktop + TUI, `srx-kit`, `srx-drive` UDS, `PackedViewportFrameV1`, `srx-editor`, `AccessKit`, `ICONOGRAPHY` | `VER-SURF-01..52` |
 | `srx-relay` / `srx-mobile` | `<25 MB` (`0 MB` idle) / FFI app (`v0.1.0` `0E`) | Lazy `srx-relay bridge` + push, iOS/Android `libsrx_mobile.{a,so}`, `MobileApprovalCard` (`U-11`) | `Q6` + `16 KB` ELF + `VER-SURF-13/24` |
-| `srx-web` | Browser `wasm32` (`v0.3.0`) | DOM + Canvas2D PTY thin client (`<8 MB` gzip, `?mode=tv`) | `390`/`768`/`1440 px` tests |
+| `srx-web` | `0 B JS` SSR / `wasm32` (`v0.1.0` / `v0.3.0`) | Strict-CSP zero-storage web UI (`?mode=tv` kiosk) | `390`/`768`/`1440 px` tests |

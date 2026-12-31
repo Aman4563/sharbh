@@ -3,7 +3,7 @@
 * **Author:** Sarvex (`sarvex.jatasra@gmail.com`)
 * **Date:** 2026-12-24
 * **Version:** `0.0.1`
-* **Status:** 37 Accepted, 3 Proposed
+* **Status:** 39 Accepted, 4 Proposed
 * **Standard:** ASD-STE100 Issue 9 (Simplified Technical English)
 
 These records lock Sharbh's foundation crates and runtime boundaries. Each record documents trade-offs, a first-party library or fork path, future enhancements, rejected options, and an exit trigger.
@@ -202,7 +202,7 @@ flowchart LR
     ADR33["ADR-0033: Mandrh OS Substrate"] --> S33["./mandrh + Two-Ring ABI + 0x0D90..0x0D9F"]
     ADR34["ADR-0034: Five-Layer ADE & Lean v0.1.0"] --> S34["L0-L4 + srx-proto::unicode + arch check"]
     ADR35["ADR-0035: Live Multi-Protocol Runtime"] --> S35["MCP + ACP + LSP + OTLP/HTTP + Wave 0-2B"]
-    ADR36["ADR-0036: Team Spaces & BlindMailbox (Proposed)"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
+    ADR36["ADR-0036: Team Spaces & BlindMailbox"] --> S36["SpaceMembershipDag + 14 d Segments + ABI v1"]
     ADR37["ADR-0037: Split-Tier Browser Takeover"] --> S37["Tier A CDP + Tier B Mandrh + 0x0DA0..0x0DAF"]
     ADR38["ADR-0038: Verified Exec & Context"] --> S38["KERNEL_V14 + Outbox + ContextIR + 0x0DB0..0x0DBF"]
     ADR39["ADR-0039: Grok Build Runtime"] --> S39["Core 7 srx-flow + hook-guard --runtime grok"]

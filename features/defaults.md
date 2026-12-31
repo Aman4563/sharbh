@@ -18,7 +18,7 @@ Sharbh follows the principle of sensible defaults. Users launch safely and fast 
 ```mermaid
 flowchart TD
     Launch["Launch srx or srx-ui (Zero Config)"] --> Detect["Auto-Detect Repo, Git Hash, OS Sandbox, Display/SSH, Env"]
-    Detect --> Start["Start srxd (under 50 MB) + srx-pty (under 15 MB), 8 Workers Lazy"]
+    Detect --> Start["Start srxd (under 50 MB) + srx-pty (under 15 MB), Lazy L2-L4 Workers"]
     Start --> Merge["Resolve Precedence: CLI, Trusted .srx/, User, Built-In Defaults"]
     Merge --> Guard["Fail-Closed Gate: Repo Config Cannot Weaken Sandbox, Egress, or URLs"]
 ```
@@ -35,8 +35,8 @@ flowchart TD
 | **Token budget and context** | `<1k` minimal prompt, `50–100` `SKILL.md` stubs, Stage 1–6 lossless `CAS` ON | Cuts `19.5K–120K+` hello tax from turn one with `read_cas_span` recovery. | `tokens.mode = minimal|full` |
 | **Auth and model routing** | OS-keyring vault, `sticky-cache` pin, local engine auto-detect, Lead-Worker ON | Zero plaintext keys on disk; keeps KV-cache hits and survives HTTP `429`. | `srx auth login` or user config |
 | **VCS and checkpoints** | Auto-detect repo hash (`SHA-1` for new repos), CoW worktrees, shadow `ghost_commit` ON | Protects main history; detects Git 3.0 `SHA-256` automatically. | `srx init --sha256`, `vcs.cow` |
-| **Workers and resource caps** | All 8 workers lazy (`0 MB` idle); `compute.routes.* = local`; LRU LSP (`400 MB–2 GB`); VAD `<15 MB` | Keeps 16 GB laptops fast with zero Docker, K8s, or auto-cloud bills. | `srx compute`, user config |
-| **Collaboration and blobs** | Local Git refs (`refs/sharbh/*`), `loro` CRDT, LAN `iroh` P2P, `BEP 27` `private=1` ON | Zero SaaS accounts needed; blocks public DHT metadata leaks. | `srx collab relay`, `--public` |
+| **Workers and resource caps** | `L2`–`L4` workers lazy (`0 MB` idle); `compute.routes.* = local`; LRU LSP (`400 MB–2 GB`); VAD `<15 MB` | Keeps 16 GB laptops fast with zero Docker, K8s, or auto-cloud bills. | `srx compute`, user config |
+| **Collaboration and blobs** | Local Git refs (`refs/sharbh/*`), `LocalCrdtStore`, LAN `iroh` P2P, `BEP 27` `private=1` ON | Zero SaaS accounts needed; blocks public DHT metadata leaks. | `srx collab relay`, `--public` |
 | **Verification and breakers** | Tier 0 (`<200 ms`: `cargo check`, `ast-grep-core`, `srx-lint`) ON; 5 SQLite breakers armed | Catches syntax, AST, and STE-100 errors before loops burn tokens. | `.srx/policy.cedar`, `--tier` |
 | **Iconography and a11y** | `Lucide` (`ISC`), monochrome mark, `AccessKit` `10–15 Hz`, auto `--ascii-icons` on dumb `TERM` | Clear across high-DPI, SSH, monochrome, and screen readers; never color-only. | `--ascii-icons`, `NO_COLOR`, `UserGlobal` theme |
 | **Adaptive fidelity (`[surface]`)** | `profile = "auto"`, `backdrop_mode = "auto"`, uncapped VRR pacing, `INV-SURF-02` repo lockdown | Scales from `F0` SSH to `> 120 Hz` desktop while failing closed under pressure. | `--fidelity-profile`, `--backdrop-mode`, Morph Slider |

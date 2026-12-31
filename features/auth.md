@@ -33,13 +33,13 @@ flowchart TD
     Ladder --> Pool["Credential Pool (sticky-cache default)"]
     Pool --> Refresh["Single-Flight OAuth PKCE/DPoP Refresher"]
     Refresh --> Proxy["Host Local-CA Credential Proxy (OS Keyring)"]
-    Proxy --> Upstream["Official Provider API (38 opencode-ai Providers)"]
+    Proxy --> Upstream["Official Provider API (42 Offline-Catalog Providers)"]
     Upstream -->|"200 OK + rate-limit headers"| State["Update Quota Telemetry and Cache Hit Stats"]
     Upstream -->|"429 / 529 / 5xx"| Quar["Cooldown Quarantine + Retry-After Jitter"]
     Upstream -->|"401 / 402"| Dead["Single Refresh Attempt or Mark Account Dead"]
     Quar --> Pool
     Dead --> Ladder
-    Ladder -->|"All cloud exhausted or Airgap-Local"| Local["Local LLM Spillback (mistral.rs / llama-server / mlx-lm)"]
+    Ladder -->|"All cloud exhausted or Airgap-Local"| Local["Local LLM Spillback (candle-* / llama-server / mlx-lm)"]
 ```
 
 ---
@@ -63,7 +63,7 @@ flowchart TD
 * **`Standard`:** Balanced coding models for routine implementation loops.
 * **`Deep`:** High-reasoning frontier models for architecture and tricky debugging.
 * **`Verify`:** Distinct model family from the author model for cold EGM or adversarial review.
-* **`Local-Private`:** Zero-egress local inference (`mistral.rs`, `llama-server`, `mlx-lm`, or `Exo`) enforced automatically under `Airgap-Local`.
+* **`Local-Private`:** Zero-egress local inference (`candle-*`, `llama-server`, `mlx-lm`, or `Exo`) enforced automatically under `Airgap-Local`.
 
 ### Rolling-Window Quotas, `BillingClass`, and `ZdrAssurance` (`ADR-0014`)
 * **`QuotaWindowExhausted`:** Monthly open-weight plans (`OpenCode Go`, `Sharbh Gateway` `pack`) exhaust rolling `5h`, `7d`, or `30d` windows. `srx-llm` moves these accounts into timed `QuarantineState::QuotaDepleted` (persisted backward-compatibly as `llm_accounts.status = 'cooldown'` with `reason_code = "quota_*"` and `consecutive_faults = 0`). The pool recovers automatically when `now_ns >= until_ns`.

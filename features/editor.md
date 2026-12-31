@@ -38,7 +38,7 @@ Sharbh pairs an Electron-free GPU desktop client with a first-class SSH/CLI term
 * **Leader HUD and screen jumps:** Keep `Ctrl+Space` for LSP completion. Use `Ctrl+K` / `Cmd+K` in `CUA` mode and `SPC` in `Vim`/`Helix` normal mode for the live `which-key` overlay.
 * **Magit-class Git UI:** Stage single hunks or lines, run interactive rebase, and undo via reflog in `srx-vcs`. Require zero companion Git apps.
 * **Universal artifact review (`Crit` / `Plannotator`):** Anchor batch inline comments onto plans, Markdown specs, diffs, and HTML previews with `[Approve & Execute]` and `[Send Comments]`.
-* **Org-style Git outliner and runbooks:** Store plain-text Markdown, backlinks, tables, and executable blocks in `refs/sharbh/docs/*`. Sync via `loro` with zero `GPL-3.0` Elisp.
+* **Org-style Git outliner and runbooks:** Store plain-text Markdown, backlinks, tables, and executable blocks in `refs/sharbh/docs/*`. Sync via `LocalCrdtStore` with zero `GPL-3.0` Elisp.
 * **Declarative config and health checks:** Validate `.srx/` module flags, local tools, and sandbox health with `srx sync` and `srx doctor`.
 * **Optional `syntect` fallback:** Use `Tree-sitter`, `SCIP`, and `LSP` first. Permit `MIT` Rust `syntect` for optional `.sublime-syntax` DFA grammar fallback.
 

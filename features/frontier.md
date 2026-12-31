@@ -84,7 +84,7 @@ flowchart TD
 
 ## 3. December 2026 Technology Baseline
 
-* **Rust toolchain:** Target Edition `2024`, Cargo resolver `3`, and latest stable **`1.100.x`**. Keep rolling workspace MSRV at **`1.92.0+`**. That floor stays above `rmcp 3.15.x` (`1.88.0`), `opencode-ai` (`1.88.0`), `opencode-pty` (`1.90.0`), and `alacritty_terminal` (`1.85.0`).
+* **Rust toolchain:** Target Edition `2024`, Cargo resolver `3`, and latest stable **`1.100.x`**. Keep rolling workspace MSRV at **`1.92.0+`**. Clean-room `srx-mcp` replaces retired `rmcp` ([ADR-0035](../adr/0035-protocols.md)).
 * **Runtime and sandbox standards:** Adopt **`WASI 0.3`** native async components (`future<T>`, `stream<T>`) on `wasmtime 48.0.x`.
 * **Agent and UI protocols:** Implement **`MCP Apps` (`io.modelcontextprotocol/ui`)** and **`ACP v2`** natively.
 * **Storage, transport, and telemetry:** Target **`Git 3.0`** (`SHA-256` and `reftable`), **`HTTP/3`**, **`WebTransport`**, **`iroh` QUIC**, blind-TLS TCP/443, **`OSC 7501`/`7577`/`133`**, **`SCIP`**, **`SARIF`**, and **`OTel GenAI`**.
@@ -102,7 +102,7 @@ Sharbh measures superiority through objective CI benchmarks, not marketing claim
 | **Token tax (`ADEMark`)** | `19.5K–120K+` hello tax tokens | `<1k` prompt, `50–100` `SKILL.md` stubs, `60–90%` `CAS` cut | `srx-agent`, `srx-pty` |
 | **Memory recall and abstention (`adebench`)** | Flat history without taint checks | `55`-point recall, `srx-dream` compaction, `TrustRank` | `srx-index`, `srx-dream` |
 | **Surface and SaaS independence** | Partial apps plus paid cloud tools | All 6 surfaces (`CLI`, `GUI`, `Web`, `Mobile`, `Tablet`, `TV`), zero SaaS | `srx-collab`, `srx-kit::tv` |
-| **Confinement and proofs (`ADE-bench` / `VVAH`)** | Full Access defaults and leaked keys | `Cedar` + Z3 gate, OS sandbox, `srx-oracle`, 5 SQLite breakers | `srx-sandbox`, `srx-oracle` |
+| **Confinement and proofs (`ADE-bench` / `VVAH`)** | Full Access defaults and leaked keys | `Cedar` + `cvc5` gate, OS sandbox, `srx-oracle`, 5 SQLite breakers | `srx-sandbox`, `srx-oracle` |
 
 ---
 

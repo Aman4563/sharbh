@@ -13,7 +13,7 @@ maturity:
   stage: "pre_ga"
   available_today_summary: "44 pure-Rust workspace crates and 20 Act-1 proofs compile on stable Rust. Includes srx doctor, srx scan, srx demo, Cedar rules, dossiers, papers, and fonts."
   verify_command: "cargo xtask docs check && cargo test -p srx-policy"
-  next_milestone_summary: "v0.1.0 targets the 18-crate L0-L1 CLI and TUI runtime after ADEMark budgets and exit gates pass. Desktop and Mobile installers follow in L2-L4."
+  next_milestone_summary: "v0.1.0 targets the 21-crate L0-L1 CLI and TUI core inside the 44-crate converged workspace after ADEMark budgets and exit gates pass. Desktop and Mobile installers follow in L2-L4."
   web_preview_note: "app.sharbh.dev is v0.3.0 staged — Access-Gated; public blind-relay web access ships in v0.3.0."
 
 cta:

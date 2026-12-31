@@ -19,9 +19,9 @@ flowchart LR
     Mic["Microphone (Hold Fn or RightAlt)"] --> Vad["srx-vad Parent (8-12 MB RSS, 10 s Pre-Roll Ring)"]
     Vad -->|"Onset or PTT"| Lease["srxd ResourceLeaseBroker (ResourceGrant)"]
     Lease --> Speech["Disposable srx-speech Child (SandboxTier 2, Zero Net)"]
-    Speech --> Onnx["srx-onnx (ort =2.0.0-rc.15, SHA-256 Checked)"]
+    Speech --> Onnx["srx-onnx (planned ort runtime, SHA-256 Checked)"]
     Onnx --> Stt["Parakeet TDT 0.6B INT8 (at most 1.5 GB)"]
-    Onnx --> Tts["Kokoro-82M INT8 + loqui-g2p 0.4 (at most 450 MB)"]
+    Onnx --> Tts["Kokoro-82M INT8 + planned g2p (at most 450 MB)"]
     Speech --> Vocab["VoiceVocab (at most 512 Terms + Phonetic Reranker)"]
     Vocab --> Draft["Draft Prompt Preview (Never Auto-Confirm)"]
     Draft --> Gate["Cedar Invariant 4 (ApprovalReceipt Required)"]
@@ -40,8 +40,8 @@ flowchart LR
 
 ## 3. Model Stack, Memory Discipline, and Zero-GPL G2P
 
-* **Single `ort` pin:** Run `Silero VAD`, `Parakeet TDT 0.6B INT8`, and `Kokoro-82M INT8` directly over `srx-onnx` (`ort = "=2.0.0-rc.15"`). Cut default `sherpa-onnx` to prevent duplicate runtimes and `espeak-ng` linkage.
-* **Zero-GPL phonemizer:** Adopt `loqui-g2p 0.4.0` (`MIT` code, `Apache-2.0` Misaki lexicons, neural OOV fallback). Disable `cpal 0.18.1` `realtime` and `realtime-dbus` features to block `MPL-2.0` `audio_thread_priority`.
+* **Single `ort` pin (planned, not yet in `Cargo.lock`):** Target `Silero VAD`, `Parakeet TDT 0.6B INT8`, and `Kokoro-82M INT8` over `srx-onnx` (`ort` optional runtime). Cut default `sherpa-onnx` to prevent duplicate runtimes and `espeak-ng` linkage.
+* **Zero-GPL phonemizer (planned, not yet in `Cargo.lock`):** Target `loqui-g2p` (`MIT` code, `Apache-2.0` Misaki lexicons, neural OOV fallback). Disable `cpal 0.18.1` `realtime` and `realtime-dbus` features to block `MPL-2.0` `audio_thread_priority`.
 * **16 GB laptop budget:** Run half-duplex single-slot `srx-speech` inside `SandboxTier 2` (zero network, `PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`, `ZeroizeOnDrop` PCM rings). Reclaim `100%` OS RSS in `<5 ms` via `ort::RunOptions::terminate()` and child exit (`0` crash strikes).
 * **Consent sheet:** Prompt users with an opt-in 600 MB model download sheet and `CC-BY-4.0`/`Apache-2.0` attribution. Support offline model import inside `AirgapLocal`.
 * **Code-accurate dictation:** Export a tiered `<= 512`-term `VoiceVocab` packet from open buffers, LSP diagnostics, workspace symbols, and `.srx/voice-vocab.toml` aliases. Apply a `<2 ms` pure-Rust phonetic reranker.

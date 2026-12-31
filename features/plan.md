@@ -159,7 +159,7 @@ All file-backed commands run when `srxd` is offline (`INV-SURF-16`). They suppor
 
 * **`v0.1.0` (Lean Wedge):** Ship the `plan/` file format, `<!-- srx:plan:meta -->` parser, `srx plan` CLI, and `Refinery` `plan/README.md` sync. Include `plan_exec_links` (`user_version = 1`), `Cedar` Invariants 3c/3e/4/8/9, `ICONOGRAPHY.md` §5.5 glyphs, and the `FF-051` viewer in `srx-ui`. Keep `srx-mobile` view and biometric-approval only.
 * **`v0.2.0` (Interactive UI and One-Way Trackers):** Add Desktop/TUI Kanban and off-thread Sugiyama + Manhattan DAG canvas in `srx-kit` (`< 4 ms` frustum-culled `PartView`). Include `80x24` tree/tabbed TUI fallback, `F6`/`SPC p` keyboard parity, and `srx-index.db` plan cache. Support one-way GitHub, Linear, and Jira import via `srx-proxy --broker` (`<= 100` items per batch, deduplicated by `(provider, external_id)`, human-confirmed pre-write). Ship clickable `external_ref` links. Omit bidirectional sync and WebView Gantt.
-* **`v0.3.0` (CRDT Unification):** Ship sharded `loro` CRDT over `plan/` (`1` `plan-index:<genesis_oid_hex>` doc + `<= 8` hot `LoroText` prose docs). Pin `PeerID(0)` genesis to one immutable `genesis_commit_oid`. Quarantine entire nontrivial Tarjan SCCs (`PlanEdge.cycle_conflict = true`) without wall-clock `hlc_ts`. Sync `plan-index` snapshots via `iroh-blobs` under `CLB-10`. Require full shard, `SSHSIG`, and `K-INV-12`/`13` checks before `srx plan export --materialize`. Subsume `refs/sharbh/{issues,boards}/*` COBs into one sole CRDT authority.
+* **`v0.3.0` (CRDT Unification):** Ship sharded `LocalCrdtStore` over `plan/` (`1` `plan-index:<genesis_oid_hex>` doc + `<= 8` hot prose docs). Pin `PeerID(0)` genesis to one immutable `genesis_commit_oid`. Quarantine entire nontrivial Tarjan SCCs (`PlanEdge.cycle_conflict = true`) without wall-clock `hlc_ts`. Sync `plan-index` snapshots via `iroh-blobs` under `CLB-10`. Require full shard, `SSHSIG`, and `K-INV-12`/`13` checks before `srx plan export --materialize`. Subsume `refs/sharbh/{issues,boards}/*` COBs into one sole CRDT authority.
 
 ### Cross-Crate Ownership (Zero `45`th Crate)
 
@@ -173,7 +173,7 @@ All file-backed commands run when `srxd` is offline (`INV-SURF-16`). They suppor
 | `srx-policy` | `Cedar` Invariants 3c, 3e, 4, 8, 9, and `9b` (`inv-9b-plan-explore-write-tools`, `MutatePlan`, and `DispatchPlanTask`; see [design/swarm.md](../design/swarm.md) and `FF-133`). |
 | `srx-kit`, `srx-icons` | `PlanBoardModel`, off-thread Sugiyama layout, and §5.5 status glyphs. |
 | `srx-agent`, `srx-bots`, `srx-sandbox` (`srx-proxy`) | `v0.2.0` one-way tracker import, `SecretMatcher` scrub, read-only OS-sandbox `plan/**` mounts. |
-| `srx-collab` | `v0.3.0` sharded `loro` CRDT, `iroh-blobs` snapshots, `export --materialize`. |
+| `srx-collab` | `v0.3.0` sharded `LocalCrdtStore`, `iroh-blobs` snapshots, `export --materialize`. |
 
 ---
 

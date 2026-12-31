@@ -20,7 +20,7 @@ Sharbh serves as the de-facto ADE host for complex, multi-agent software factori
 ```mermaid
 flowchart TD
     UI["All 6 Surfaces (CLI, GUI, Web, Mobile, Tablet, TV)"] --> Kernel["srxd (Task DAG, 5 Breakers, HolisticCheckpoint)"]
-    Kernel --> Gate["AgentPolicyGate (Cedar + Z3 + Deny-Wins OPA)"]
+    Kernel --> Gate["AgentPolicyGate (Cedar + cvc5 Proofs)"]
     Gate --> Tri["Long-Horizon Polyglot Factory (1.17M LOC Python, 13 DBs, 10-14 h Runs)"]
     Gate --> Myc["High-Assurance Security Pipeline (Security Pipelines, Evidence Custody)"]
     Gate --> Yan["Multi-Submodule Service Hub (11 Submodules, ERP Hot-Path Stack)"]
@@ -37,7 +37,7 @@ flowchart TD
 | Workload Class | Observed Scale Challenge | Sharbh Native Host Capability |
 | :--- | :--- | :--- |
 | **Long-horizon polyglot** | `1.17M LOC` Python `>=3.15`, 13 submodule DBs, 533-module cycles, `10–14 h` / `~$125` runs, 286 unverified scenarios. | Resumable `srx-pty`, `HolisticCheckpoint`, 6-stage compaction, `sticky-cache` rotation, `srx-oracle` barriers, 5 breakers, dual-arch `srx compute` (`@arm + @amd`), and optional `srx-cluster` burst. |
-| **High-assurance security** | Security and evidence pipelines, `Bucket D` / `Bucket N`, `TrustRank × ActionRisk`, `O_NOFOLLOW` custody. | `Tier 1`/`Tier 2` Landlock, seccomp, Seatbelt, or microVM confinement, `Cedar` + Z3 checks, hash-chained `srx-audit.db`, and cold EGM review. |
+| **High-assurance security** | Security and evidence pipelines, `Bucket D` / `Bucket N`, `TrustRank × ActionRisk`, `O_NOFOLLOW` custody. | `Tier 1`/`Tier 2` Landlock, seccomp, Seatbelt, or microVM confinement, `Cedar` + `cvc5` checks, hash-chained `srx-audit.db`, and cold EGM review. |
 | **Multi-submodule service** | 11 submodules, Odoo/ERP hot-path isolation, single-lease claiming, multi-stage `PIPELINE_STAGE`. | CoW submodule worktrees (`clonefile`/`FICLONE`), LRU `LSP` eviction (`400 MB–2 GB` cap), supervised cgroup v2 / kqueue service trees, and single-active SQLite leases. |
 
 ---

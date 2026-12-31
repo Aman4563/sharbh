@@ -18,7 +18,7 @@ Sharbh separates code generation from proof and holdout evaluation so autonomous
 ```mermaid
 flowchart LR
     Turn["Agent Edit"] --> T0["Tier 0 (under 200 ms): cargo check, ast-grep-core, srx-lint"]
-    T0 --> T1["Tier 1 (Seconds): proptest, turmoil, Miri, Z3, Kani"]
+    T0 --> T1["Tier 1 (Seconds): proptest, turmoil, Miri, cvc5, Kani"]
     T1 --> T2["Tier 2 (Async): Verus, Lean 4, VVAH, Strix, cargo-fuzz"]
     T2 --> Holdout["srx-oracle Separate-NS Holdout Barrier"]
     Holdout --> Audit["Hash-Chained srx-audit.db + Refinery Queue"]
@@ -33,7 +33,7 @@ flowchart LR
 * **`AuthorView` vs `AuditorView`:** Expose only typed `AuditorView` verdicts back across the barrier. Never leak holdout source files or assertion internals.
 * **`Bucket D` / `Bucket N` split:** Keep deterministic spec checks (`Bucket D`) separate from noisy heuristic or LLM checks (`Bucket N`).
 * **Eight `VerificationEnvelope` statuses:** Return `Pass`, `Fail`, `Unknown`, `Timeout`, `ResourceExhausted`, `Cancelled`, `Skipped`, or `NotApplicable`. Never map `Unknown` or `Timeout` to `Pass`.
-* **Pure-Rust `srx-lint`:** Link `Apache-2.0` `harper-core` with user-supplied `.srx/ste-glossary.toml` to check ASD-STE100 Issue 9 rules across docs, CLI help, UI labels, and errors. Ship zero copyrighted ASD dictionary files.
+* **Pure-Rust `srx-lint`:** Check ASD-STE100 Issue 9 rules with user-supplied `.srx/ste-glossary.toml` across docs, CLI help, UI labels, and errors (`harper-core` stays optional and planned, not in `Cargo.lock`). Ship zero copyrighted ASD dictionary files.
 * **New-code quality gates and `AI Code Assurance`:** Scope blocking checks to active `ChangeId` hunks and `ai_blame_spans`. Keep legacy debt in an opt-in backlog.
 * **Three-state `OSV`/`RustSec` reachability:** Use signed offline `srx-advisory.db` packs. Return `Reachable`, `ProvenUnreachable`, or `DynamicUnknown` (`Hold`); never hide incomplete `SCIP` paths.
 * **Shared secret matcher and `SARIF 2.1.0`:** Reuse one linear-time regex/Aho-Corasick matcher with redaction across `srx-sandbox`, `srx-index`, and `srx-verify`. Keep `ast-grep-core` for `10–20` IaC rules and normalize external `SARIF 2.1.0` (`Wiz`, `SonarQube`, `Trivy`, `Opengrep`, `Gitleaks`, `Checkov`) as `UnverifiedCandidate`.

@@ -18,7 +18,7 @@ Sharbh enforces fail-closed isolation and policy governance over every agent too
 ```mermaid
 flowchart LR
     Agent["Agent or Plugin Call"] --> Axes["3 Axes: Autonomy x Sandbox x Egress"]
-    Axes --> Gate["AgentPolicyGate (Cedar + Z3 + Deny-Wins OPA)"]
+    Axes --> Gate["AgentPolicyGate (Cedar + cvc5 Proofs)"]
     Gate -->|"Allowed or Pinned LLM Read"| Cred["Host Scoped Credential Proxy (Opt-In Local-CA)"]
     Gate -->|"Approval Advice"| User["Human Approval Prompt"]
     Gate -->|"Denied or Tainted High-Risk Sink"| Block["Fail-Closed Block + Audit Log"]
@@ -37,7 +37,7 @@ flowchart LR
 
 ## 3. Core Security Mechanisms
 
-* **`Cedar` + `OPA` composition:** Evaluate `effective_allow = cedar_allow && !cedar_forbid && opa_allow`. Read `@advice("require_approval")` via `diagnostics.reason()` so approval checks always override bare `permit`.
+* **`Cedar` policy composition:** Evaluate `effective_allow = cedar_allow && !cedar_forbid`. Read `@advice("require_approval")` via `diagnostics.reason()` so approval checks always override bare `permit`.
 * **Scoped credential proxy (opt-in local-CA mode):** `ProxyMode::ScopedReverseProxy` is the default. It routes `srx-llm`, `srx-mcp`, and `srx-agent` through a host loopback/UDS reverse proxy (`srx-proxy`) and attaches auth headers only on pinned `(scheme, host, path_prefix)` allowlists. Child dev toolchains (`cargo`, `git`, `npm`, `brew`, `go`, `uv`, `gh`) keep native OS TLS roots and zero bearer secrets. Operators may explicitly enable `ProxyMode::OptInLocalCaMitm` (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `rustls` roots).
 * **Strict hop order:** Move remote HTTP MCP traffic strictly from `AgentPolicyGate` (`agentgateway` or `kgateway`) to `Credential Injector` to upstream. Never log bearer tokens in gateway traces.
 * **SSRF and rebinding blocks:** Block `169.254.169.254`, `127.0.0.0/8`, `100.64.0.0/10`, `fe80::/10`, `fc00::/7`, `::1`, and `::ffff:169.254.169.254` (plus RFC1918 outside `LAN/VPN-Mesh`). Pin resolved IPs at connect time and re-validate every HTTP `30x` redirect.
@@ -61,7 +61,7 @@ flowchart LR
 
 ## 5. Verification Targets
 
-* Verify Z3-checked `Cedar` invariants including `ForcePush` hard-deny and taint egress blocking.
+* Verify `cvc5`-checked `Cedar` invariants including `ForcePush` hard-deny and taint egress blocking.
 * Verify SSRF redirect and DNS-rebinding test suites block all reserved IPv4 and IPv6 ranges.
 
 ---

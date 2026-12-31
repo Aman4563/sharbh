@@ -8,7 +8,7 @@
 * **References:** [Core Principles](../principles/README.md) | [Feature Matrix](./matrix.md) | [Normative Specs](../specs/README.md) | [README](../README.md) | [Design Index](../dossiers/README.md) | [ADR Index](../adr/README.md) | [Iconography](../brand/ICONOGRAPHY.md) | [arXiv Research](../research/README.md)
 
 <!-- srx:sync:start:features_index_summary -->
-* **Version:** `0.0.1` | **Feature Docs:** 20 (`16` subsystem specs, `matrix.md`, `freeze.md`, `unified.md`, `wishlist.md`) | **Planned Crates:** `44` (`21 + 8 + 5 + 10 = 44`)
+* **Version:** `0.0.1` | **Feature Docs:** 31 (`27` subsystem specs, `matrix.md`, `freeze.md`, `unified.md`, `wishlist.md`) | **Planned Crates:** `44` (`21 + 8 + 5 + 10 = 44`)
 <!-- srx:sync:end:features_index_summary -->
 
 This folder defines every Sharbh product capability. Each specification maps user-facing features to pure-Rust binaries, frozen ADRs, security boundaries, and verification lanes.
@@ -19,8 +19,8 @@ This folder defines every Sharbh product capability. Each specification maps use
 
 | Document | Primary Owner | Frozen ADRs | Scope |
 | :--- | :--- | :--- | :--- |
-| [matrix.md](./matrix.md) | All crates | `ADR-0001`–`0007` | Master cross-ADE matrix, token-saving matrix, auth-rotation matrix, and binary ownership table. |
-| [freeze.md](./freeze.md) | All `44` crates | `ADR-0001`–`0008` | Full pre-code feature freeze ledger (`FF-001`–`FF-154` plus cut anti-features) across `ORCA`, `RSCode`, `OpenCode v2.6.4`, Antigravity, Git-native PM, swarm lifecycle, and Checkpoint `0G` IDE parity. |
+| [matrix.md](./matrix.md) | All crates | `ADR-0001`–`0043` | Master cross-ADE matrix, token-saving matrix, auth-rotation matrix, and binary ownership table. |
+| [freeze.md](./freeze.md) | All `44` crates | `ADR-0001`–`0043` | Full feature freeze ledger (`FF-001`–`FF-269` plus cut anti-features) across `ORCA`, `RSCode`, `OpenCode v2.6.4`, `Zed`, `T3 Code`, `Pi Roam`, and converged ADRs. |
 | [plan.md](./plan.md) | `srx-kernel`, `srx-kit`, `srx-sys`, `srx-vcs`, `srx-policy`, `srx-collab` | `ADR-0001`–`0004` | Git-native Markdown + Mermaid project management (`plan/tasks/*.md`, `<!-- srx:plan:meta -->`, `Refinery` sync, `v0.1.0`–`v0.3.0`). |
 | [unified.md](./unified.md) | `srx-track` | `ADR-0001`–`0007` | Generated unified matrix for all `design/` tools, ADE pain points, feature requests, and pending approvals (`features/ledger.yaml`). |
 | [tokens.md](./tokens.md) | `srx-agent`, `srx-pty`, `srx-index` | `ADR-0003`, `ADR-0006` | Six-stage context compression, lossless `CAS`, prefix stabilization, and `ADEMark` budgets. |
@@ -33,12 +33,23 @@ This folder defines every Sharbh product capability. Each specification maps use
 | [vcs.md](./vcs.md) | `srx-vcs` | `ADR-0002` | Git 3.0 (`SHA-1`/`SHA-256`), `gix` reads, CoW worktrees, `HolisticCheckpoint`, and Refinery. |
 | [collaboration.md](./collaboration.md) | `srx-collab`, `srx-relay`, `srx-vcs` | `ADR-0002`, `ADR-0003`, `ADR-0016` | Zero-SaaS Git COBs, `iroh-blobs 0.105` + allowlisted `BEP 19` WebSeeds + opt-in `blob-bt` (`BEP 52`), `iroh 1.7` A/V, and `srx-relay`. |
 | [voice.md](./voice.md) | `srx-voice` (`v0.4.0`), `srx-onnx`, `srx-index` | `ADR-0003` | Local PTT (`Hold Fn`/`RightAlt`), `srx-vad`/`srx-speech`, `Parakeet`/`Kokoro`, `loqui-g2p`, `<150 ms` barge-in. |
-| [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui` (`v0.2.0`), `srx-mobile` (`v0.3.0`), `srx-webview` (`v0.4.0`), `srx-web` (`v0.3.0`), `srx-computer` (`v0.4.0`), `srx-kit` | `ADR-0001`, `ADR-0002`, `ADR-0004` | All six interfaces, `v0.1.0` CLI/TUI, `v0.2.0` desktop, `v0.3.0` mobile/web/TV, lazy `srx-webview`, and `srx-computer` AX. |
+| [surfaces.md](./surfaces.md) | `srx`, `srx-tui`, `srx-ui`, `srx-mobile`, `srx-webview`, `srx-web`, `srx-computer`, `srx-kit` | `ADR-0001`, `ADR-0002`, `ADR-0004`, `ADR-0040` | All six interfaces across `v0.1.0` converged `44` crates, `0 B JS` web SSR, frozen C-ABI mobile, and TV kiosk. |
 | [compute.md](./compute.md) | `srx-llm`, `srx-remote`, `srx-cluster`, `srx-telemetry` | `ADR-0006` | Local inference, routed multi-arch remote compute (SSH/cloud/pools), and K8s burst. |
 | [workloads.md](./workloads.md) | `srxd`, `srx-vcs`, `srx-sandbox`, `srx-oracle` | `ADR-0001`–`0007` | De-facto ADE host for complex, multi-agent software factories. |
 | [frontier.md](./frontier.md) | `srxd`, `srx-ui`, `srx-agent`, `srx-index`, `srx-llm`, `srx-kit` | `ADR-0001`–`0007` | Multi-surface variations, 10 frontier capabilities, and December 2026 tech baseline. |
 | [defaults.md](./defaults.md) | `srxd`, `srx`, `srx-ui`, `srx-tui`, `srx-sandbox`, `srx-kit` | `ADR-0001`–`0007` | Zero-config startup, fail-closed precedence, progressive disclosure, and 10 defaults. |
 | [wishlist.md](./wishlist.md) | All crates | `ADR-0001`–`0007` | Sourced 2025–2026 internet ADE feature demands, rejected anti-features, and gap analysis. |
+| [identity.md](./identity.md) | `srx-store`, `srx-collab`, `srx-policy`, `srxd`, `srx` | `ADR-0025`, `ADR-0027`, `ADR-0031` | Local `SrxId`, causal `IdLog`, encrypted vaults `0`–`4`, `X-Wing` envelopes, and stateless federation. |
+| [plugins.md](./plugins.md) | `srx-mcp`, `srx-wasm`, `srx-wit`, `srx-policy`, `srx-kit` | `ADR-0014`, `ADR-0015` | Unified `plugin.toml` packages, signed Hub taps, static marketplace discovery, and `WASI 0.3` plugins. |
+| [codemode.md](./codemode.md) | `srx-wasm`, `srx-proto`, `srxd`, `srx-kit`, `srx-llm` | `ADR-0029`, `ADR-0032` | Pure-Rust `srx-ptc` Code Mode, taint custody, LIFO rollback, and encrypted checkpoint resume. |
+| [protocols.md](./protocols.md) | `srx-mcp`, `srx-agent`, `srx-index`, `srx-debug`, `srx-telemetry` | `ADR-0035` | Live `MCP 2025-11-25`, `ACP v1/v2`, `LSP 3.18`, `DAP`, `SCIP`, `SARIF 2.1.0`, and opt-in `OTLP/HTTP`. |
+| [browser.md](./browser.md) | `srx-webview`, `srx-design`, `srxd`, `srx-policy` | `ADR-0037` | Out-of-process webviews, pure-Rust PDF/SVG preview, Design Mode, and split-tier browser takeover. |
+| [airgap.md](./airgap.md) | `srx-sys`, `srx-sandbox`, `srx-sandbox-sys`, `srx-store`, `srx` | `ADR-0010`, `ADR-0017` | Zero-RF `AirgapLocal` doctor, hybrid PQC TLS 1.3, `.srx-depot/` bundles, and quarantine import. |
+| [mesh.md](./mesh.md) | `srx-collab`, `srx-remote`, `srx-llm`, `srxd`, `srx` | `ADR-0016`, `ADR-0018`, `ADR-0022` | `iroh-blobs` and `BEP 52` swarms, default-off BLE 5 proximity, and P2P compute mesh. |
+| [spaces.md](./spaces.md) | `srx-kernel`, `srx-collab`, `srx-store`, `srx-relay`, `srx-web` | `ADR-0036` | Multiplayer Roam workspaces, role-bearing invites, Team Spaces DAG, and `14 d` `BlindMailbox`. |
+| [outliner.md](./outliner.md) | `srx-editor`, `srx-index`, `srx-kit`, `srx-ui`, `srx-web` | `ADR-0004`, `ADR-0040` | Clean-room dual-grammar outliner, lazy graph index, flat queries, and `v0.4.0` extensions. |
+| [bots.md](./bots.md) | `srx-bots`, `srx-relay`, `srx-policy`, `srx-store`, `srx` | `ADR-0006`, `ADR-0007` | Multi-profile bots, approval-gated automations, HMAC webhooks, and self-hosted connectors. |
+| [assurance.md](./assurance.md) | `srx-verify`, `srx-oracle`, `srx-policy`, `srx-sandbox`, `srx` | `ADR-0040`, `ADR-0043` | Track A assurance controls, offline containment drills, and proof-carrying review units. |
 
 ---
 

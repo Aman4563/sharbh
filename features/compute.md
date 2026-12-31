@@ -29,12 +29,12 @@ flowchart TD
 
 ## 2. Local LLM Inference and Constrained Decoding (`srx-llm`)
 
-* **Unified transport:** Wrap `opencode-ai` (`MIT`, MSRV `1.88.0`, 38 providers, `rustls`, `tear-pbt`) behind `LlmTransport` with `.no_auth()` pointing at the host credential proxy (per [ADR-0006](../adr/0006-transport.md)).
-* **Local engines:** Support `mistral.rs` natively and optional external `llama-server`, `mlx-lm`, or `Exo` pools for airgapped and privacy-sensitive tasks.
+* **Unified transport:** Wrap the `42`-provider (`43`-entry) offline catalog behind `LlmTransport` with `.no_auth()` pointing at the host credential proxy (per [ADR-0006](../adr/0006-transport.md)).
+* **Local engines:** Support `candle-*` + `llguidance` behind `--features local-infer` and optional external `llama-server`, `mlx-lm`, or `Exo` pools for airgapped and privacy-sensitive tasks.
 * **Constrained decoding:** Apply `llguidance` grammars so local smaller models emit valid tool JSON, patch edits, and structured review envelopes reliably.
 * **VRAM lease lifecycle:** Track GPU VRAM and Apple unified memory inside the Resource Lease Broker. Issue a 5 s soft unload ack before force-killing idle model workers.
 * **Offline cost catalog:** Cache `models.dev` (`MIT`) locally to supply accurate context windows and pricing for the 5 SQLite breakers.
-* **Local telemetry:** Write rotating local JSONL queried by embedded `duckdb`. Export opt-in `OTLP` GenAI spans (`gen_ai.*`) only when configured.
+* **Local telemetry:** Write rotating local JSONL logs and `SARIF 2.1.0` reports (`srx-telemetry`). Export opt-in `OTLP/HTTP` JSON GenAI spans (`gen_ai.*`) via loopback `srx-proxy`.
 * **Distillation hooks:** Support local trace export (redacted via egress scrubber) for optional on-device router and LoRA tuning jobs.
 
 ---
@@ -64,10 +64,10 @@ Sharbh builds a clean-room, pure-Rust remote compute router from first principle
   3. `LocalIpcTransport` (ordered FD-passing UDS).
   4. `ClusterEventBus` (`async-nats` JetStream with `idempotency_key` and lease fencing).
   5. `WorkflowRunner` (SQLite WAL DAG locally; `Argo` or `Tekton` remotely).
-  6. `PolicyEngine` (in-process `cedar-policy` locally; optional `OPA` overlay).
+  6. `PolicyEngine` (in-process `cedar-policy` locally).
   7. `ArtifactSigner` (offline Ed25519 and `sigstore` bundles; opt-in keyless Fulcio/Rekor/TUF).
   8. `DbBranchProvider` (SQLite snapshot, `Dolt`, or `Neon`).
-  9. `TelemetrySink` (local JSONL + `duckdb`; opt-in `OTLP`).
+  9. `TelemetrySink` (local rotating JSONL; opt-in `OTLP/HTTP` JSON).
 * **One-way GitOps export:** Compile `.srx/` plus Git one-way into read-only `kagent` CRDs.
 * **Offline state machine:** Operate cleanly in `Local-Full`, `Degraded-Queued`, or `Blocked-Requires-Network`.
 
