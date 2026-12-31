@@ -104,6 +104,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "jais2"
             | "gptneox"
             | "olmo"
+            | "dbrx"
+            | "falcon"
+            | "apertus"
     )
 }
 
@@ -1652,6 +1655,9 @@ fn load_weights_on_device(
         "jais2" => Some("jais2"),
         "gptneox" => Some("gptneox"),
         "olmo" => Some("olmo"),
+        "dbrx" => Some("dbrx"),
+        "falcon" => Some("falcon"),
+        "apertus" => Some("apertus"),
         _ => None,
     };
     let n_expert = prefix
@@ -1711,6 +1717,9 @@ fn load_weights_on_device(
                     | "jais2"
                     | "gptneox"
                     | "olmo"
+                    | "dbrx"
+                    | "falcon"
+                    | "apertus"
             )
             || n_expert > 1)
     {

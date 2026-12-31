@@ -157,12 +157,15 @@ fn arch_meta_prefix(arch: &str) -> Option<&'static str> {
         "jais2" => Some("jais2"),
         "gptneox" => Some("gptneox"),
         "olmo" => Some("olmo"),
+        "dbrx" => Some("dbrx"),
+        "falcon" => Some("falcon"),
+        "apertus" => Some("apertus"),
         _ => None,
     }
 }
 
 impl ArchSpec {
-    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`, `jais2`, `gptneox`, `olmo`).
+    /// Parses supported GGUF architecture metadata (`llama`, `mistral`, `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `phi3`, `gemma3`, `granite`, `granitemoe`, `olmo2`, `olmoe`, `smollm3`, `mistral3`, `glm4`, `glm4moe`, `starcoder2`, `exaone4`, `gpt-oss`, `seed_oss`, `command-r`, `cohere2`, `phimoe`, `arcee`, `llama4`, `nemotron`, `internlm2`, `minicpm`, `deepseek`, `gemma`, `phi2`, `stablelm`, `exaone`, `ernie4_5`, `ernie4_5-moe`, `exaone-moe`, `dots1`, `bailingmoe`, `bailingmoe2`, `hunyuan-dense`, `hunyuan-moe`, `minimax-m2`, `pangu-embedded`, `orion`, `qwen`, `plamo`, `xverse`, `mellum`, `maincoder`, `codeshell`, `jais2`, `gptneox`, `olmo`, `dbrx`, `falcon`, `apertus`).
     pub fn from_gguf(arch: &str, ct: &gguf_file::Content) -> candle_core::Result<Self> {
         let Some(prefix) = arch_meta_prefix(arch) else {
             candle_core::bail!("native gqa unsupported architecture: {arch}");
@@ -186,6 +189,7 @@ impl ArchSpec {
                 | "hunyuan-moe"
                 | "minimax-m2"
                 | "mellum"
+                | "dbrx"
         ) && raw_expert_count <= 1
         {
             candle_core::bail!("{arch} requires expert_count > 1, got {raw_expert_count}");
@@ -216,6 +220,7 @@ impl ArchSpec {
                         | "hunyuan-moe"
                         | "minimax-m2"
                         | "mellum"
+                        | "dbrx"
                 ));
             (raw_expert_count, used, norm)
         } else {
@@ -278,6 +283,11 @@ impl ArchSpec {
         if rope_dim == 0 || rope_dim > head_dim || !rope_dim.is_multiple_of(2) {
             candle_core::bail!("invalid rope_dim={rope_dim} (2..={head_dim}, even)");
         }
+        if matches!(arch, "dbrx" | "falcon" | "apertus") && rope_dim != head_dim {
+            candle_core::bail!(
+                "{arch} requires rope_dim == head_dim (got {rope_dim} != {head_dim})"
+            );
+        }
 
         let context_length = meta_u32(ct, &format!("{prefix}.context_length"))
             .map(|v| v as usize)
@@ -296,6 +306,8 @@ impl ArchSpec {
                 | "jais2"
                 | "gptneox"
                 | "olmo"
+                | "dbrx"
+                | "falcon"
         );
         let rms_norm_eps = if matches!(arch, "exaone" | "qwen") {
             meta_f32(ct, &format!("{prefix}.attention.layer_norm_rms_epsilon"))
@@ -435,6 +447,9 @@ impl ArchSpec {
                 | "codeshell"
                 | "jais2"
                 | "gptneox"
+                | "dbrx"
+                | "falcon"
+                | "apertus"
         );
         let expert_gating_func = match meta_u32(ct, &format!("{prefix}.expert_gating_func")) {
             None | Some(0) => match arch {
@@ -553,6 +568,7 @@ impl ArchSpec {
                 | "llama4"
                 | "minicpm"
                 | "deepseek"
+                | "apertus"
         ) {
             match meta_f32(ct, &format!("{prefix}.attention.scale")) {
                 Some(s) => {
@@ -653,7 +669,7 @@ impl ArchSpec {
         let parallel_residual = if arch == "gptneox" {
             meta_bool(ct, "gptneox.use_parallel_residual").unwrap_or(true)
         } else {
-            matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo")
+            matches!(arch, "command-r" | "cohere2" | "phi2" | "plamo" | "falcon")
         };
 
         Ok(Self {
@@ -910,12 +926,18 @@ enum GateUpProj {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum FfnActivation {
     Silu,
     GeluTanh,
     GeluErf,
     ReluSqr,
+    Xielu {
+        alpha_n: f32,
+        alpha_p: f32,
+        beta: f32,
+        eps: f32,
+    },
 }
 
 impl FfnActivation {
@@ -925,6 +947,20 @@ impl FfnActivation {
             Self::GeluTanh => gate.gelu(),
             Self::GeluErf => gate.gelu_erf(),
             Self::ReluSqr => gate.relu()?.sqr(),
+            Self::Xielu {
+                alpha_n,
+                alpha_p,
+                beta,
+                eps,
+            } => {
+                let pos_mask = gate.gt(0.0f64)?;
+                let beta_x = (gate * f64::from(beta))?;
+                let pos = ((gate.sqr()? * f64::from(alpha_p))? + &beta_x)?;
+                let neg_cap = f64::from(eps).min(0.0);
+                let expm1 = (gate.minimum(neg_cap)?.exp()? - 1.0)?;
+                let neg = (((expm1 - gate)? * f64::from(alpha_n))? + &beta_x)?;
+                pos_mask.where_cond(&pos, &neg)
+            }
         }
     }
 }
@@ -1405,7 +1441,7 @@ struct GqaLayer {
     ffn: LayerFfn,
 }
 
-/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, CodeShell, JAIS-2, GPT-NeoX, and OLMo (53 architectures total).
+/// First-party pure-Rust quantized GQA decoder shared across Llama, Mistral, Qwen2, Qwen3, Phi3, Gemma3, Granite, GraniteMoE, OLMo 2, OLMoE, SmolLM3, Mistral3, GLM-4, GLM-4-MoE, StarCoder2, EXAONE 4, gpt-oss, Seed-OSS, Command-R, Cohere2, PhiMoE, Arcee, Llama 4, Nemotron, InternLM2, MiniCPM, DeepSeek, Gemma, Phi-2, StableLM, Qwen, PLaMo, XVERSE, Mellum, MainCoder, CodeShell, JAIS-2, GPT-NeoX, OLMo, DBRX, Falcon, and Apertus (56 architectures total).
 #[derive(Debug)]
 pub struct GqaModel {
     spec: ArchSpec,
@@ -1484,6 +1520,7 @@ impl GqaModel {
                         | "codeshell"
                         | "jais2"
                         | "gptneox"
+                        | "falcon"
                 )
                 .then_some("output_norm.bias"),
                 spec.rms_norm_eps,
@@ -2111,6 +2148,7 @@ impl GqaStage {
                             | "codeshell"
                             | "jais2"
                             | "gptneox"
+                            | "falcon"
                     )
                     .then_some("output_norm.bias"),
                     spec.rms_norm_eps,
@@ -2975,14 +3013,24 @@ fn load_gqa_layers<R: Read + Seek>(
         .ok_or_else(|| candle_core::Error::Msg("attention qkv row count overflow".to_owned()))?;
     let meta_ffn_len =
         meta_u32(ct, &format!("{arch_prefix}.feed_forward_length")).map(|v| v as usize);
-    let qkv_clamp = if spec.arch == "olmo" {
-        match meta_f32(ct, "olmo.attention.clamp_kqv") {
+    let qkv_clamp = if matches!(spec.arch.as_str(), "olmo" | "dbrx") {
+        match meta_f32(ct, &format!("{arch_prefix}.attention.clamp_kqv")) {
             Some(v) if !v.is_finite() || v < 0.0 => {
-                candle_core::bail!("invalid olmo.attention.clamp_kqv={v}");
+                candle_core::bail!("invalid {arch_prefix}.attention.clamp_kqv={v}");
             }
             Some(v) if v > 0.0 => Some(v),
             _ => None,
         }
+    } else {
+        None
+    };
+    let apertus_xielu = if spec.arch == "apertus" {
+        Some((
+            meta_f32_per_layer_req(ct, "xielu.alpha_n", spec.block_count)?,
+            meta_f32_per_layer_req(ct, "xielu.alpha_p", spec.block_count)?,
+            meta_f32_per_layer_req(ct, "xielu.beta", spec.block_count)?,
+            meta_f32_per_layer_req(ct, "xielu.eps", spec.block_count)?,
+        ))
     } else {
         None
     };
@@ -3089,7 +3137,7 @@ fn load_gqa_layers<R: Read + Seek>(
                 kv_dim: expected_kv_dim,
             }
         } else {
-            if matches!(spec.arch.as_str(), "qwen" | "gptneox") {
+            if matches!(spec.arch.as_str(), "qwen" | "gptneox" | "dbrx" | "falcon") {
                 candle_core::bail!("{} requires {fused_qkv_name}", spec.arch);
             }
             let bq = load_opt_f32_bias(ct, reader, &format!("{pfx}.attn_q.bias"), device)?;
@@ -3209,6 +3257,7 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "minimax-m2"
                     | "mellum"
                     | "maincoder"
+                    | "apertus"
             ) && (qn.is_none() || kn.is_none())
             {
                 candle_core::bail!("{} requires {q_norm_name} and {k_norm_name}", spec.arch);
@@ -3344,6 +3393,60 @@ fn load_gqa_layers<R: Read + Seek>(
                     spec.rms_norm_eps,
                 )?)),
             )
+        } else if spec.arch == "dbrx" {
+            (
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_norm.weight"),
+                    true,
+                    None,
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+                Some(load_norm_layer(
+                    ct,
+                    reader,
+                    &format!("{pfx}.attn_output_norm.weight"),
+                    true,
+                    None,
+                    spec.rms_norm_eps,
+                    device,
+                )?),
+            )
+        } else if spec.arch == "falcon" {
+            let attn_n = load_norm_layer(
+                ct,
+                reader,
+                &format!("{pfx}.attn_norm.weight"),
+                true,
+                Some(&format!("{pfx}.attn_norm.bias")),
+                spec.rms_norm_eps,
+                device,
+            )?;
+            let n2_w = format!("{pfx}.attn_norm_2.weight");
+            let n2_b = format!("{pfx}.attn_norm_2.bias");
+            let has_n2_w = ct.tensor_infos.contains_key(&n2_w);
+            let has_n2_b = ct.tensor_infos.contains_key(&n2_b);
+            if has_n2_w != has_n2_b {
+                candle_core::bail!(
+                    "falcon requires both {n2_w} and {n2_b} when attn_norm_2 is present"
+                );
+            }
+            if has_n2_w {
+                let attn_n2 = load_norm_layer(
+                    ct,
+                    reader,
+                    &n2_w,
+                    true,
+                    Some(&n2_b),
+                    spec.rms_norm_eps,
+                    device,
+                )?;
+                (Some(attn_n2), Some(attn_n))
+            } else {
+                (Some(attn_n), None)
+            }
         } else if spec.arch == "olmo" {
             (
                 Some(NormLayer::Layer(LayerNorm::unit(
@@ -3398,6 +3501,7 @@ fn load_gqa_layers<R: Read + Seek>(
                         | "hunyuan-moe"
                         | "minimax-m2"
                         | "mellum"
+                        | "dbrx"
                 ) || ct
                     .tensor_infos
                     .contains_key(&format!("{pfx}.ffn_gate_inp.weight")))
@@ -3603,7 +3707,15 @@ fn load_gqa_layers<R: Read + Seek>(
             }))
         } else if matches!(
             spec.arch.as_str(),
-            "starcoder2" | "arcee" | "nemotron" | "phi2" | "codeshell" | "jais2" | "gptneox"
+            "starcoder2"
+                | "arcee"
+                | "nemotron"
+                | "phi2"
+                | "codeshell"
+                | "jais2"
+                | "gptneox"
+                | "falcon"
+                | "apertus"
         ) {
             let up_name = format!("{pfx}.ffn_up.weight");
             let down_name = format!("{pfx}.ffn_down.weight");
@@ -3667,6 +3779,16 @@ fn load_gqa_layers<R: Read + Seek>(
                     FfnActivation::ReluSqr
                 } else if spec.arch == "gptneox" {
                     gptneox_act
+                } else if spec.arch == "apertus" {
+                    let (an, ap, b, e) = apertus_xielu.as_ref().ok_or_else(|| {
+                        candle_core::Error::Msg("missing apertus xielu parameters".to_owned())
+                    })?;
+                    FfnActivation::Xielu {
+                        alpha_n: an[layer_idx],
+                        alpha_p: ap[layer_idx],
+                        beta: b[layer_idx],
+                        eps: e[layer_idx],
+                    }
                 } else {
                     FfnActivation::GeluTanh
                 },
@@ -3780,6 +3902,9 @@ fn load_gqa_layers<R: Read + Seek>(
                     | "jais2"
                     | "gptneox"
                     | "olmo"
+                    | "dbrx"
+                    | "falcon"
+                    | "apertus"
             ) {
                 // These arches reuse post_attention_norm as pre-FFN norm or are pure pre-norm.
                 (None, None)
@@ -5054,6 +5179,46 @@ fn meta_f32(ct: &gguf_file::Content, key: &str) -> Option<f32> {
         gguf_file::Value::F32(v) => Some(*v),
         gguf_file::Value::F64(v) => Some(*v as f32),
         _ => None,
+    }
+}
+
+fn meta_f32_per_layer_req(
+    ct: &gguf_file::Content,
+    key: &str,
+    block_count: usize,
+) -> candle_core::Result<Vec<f32>> {
+    let val = ct
+        .metadata
+        .get(key)
+        .ok_or_else(|| candle_core::Error::Msg(format!("apertus requires {key}")))?;
+    match val {
+        gguf_file::Value::F32(v) if v.is_finite() => Ok(vec![*v; block_count]),
+        gguf_file::Value::F64(v) if (*v as f32).is_finite() => Ok(vec![*v as f32; block_count]),
+        gguf_file::Value::F32(_) | gguf_file::Value::F64(_) => {
+            candle_core::bail!("invalid {key}: non-finite scalar")
+        }
+        gguf_file::Value::Array(vals) => {
+            if vals.len() != block_count {
+                candle_core::bail!(
+                    "invalid {key}: expected {block_count} values, got {}",
+                    vals.len()
+                );
+            }
+            let mut out = Vec::with_capacity(block_count);
+            for (idx, item) in vals.iter().enumerate() {
+                let v = match item {
+                    gguf_file::Value::F32(v) => *v,
+                    gguf_file::Value::F64(v) => *v as f32,
+                    _ => candle_core::bail!("invalid {key}[{idx}]: expected float"),
+                };
+                if !v.is_finite() {
+                    candle_core::bail!("invalid {key}[{idx}]: non-finite value");
+                }
+                out.push(v);
+            }
+            Ok(out)
+        }
+        _ => candle_core::bail!("invalid {key}: expected float or float array"),
     }
 }
 
