@@ -11,6 +11,13 @@ This document summarizes the clean-room `Apache-2.0` dual-grammar outliner, lazy
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_outliner -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Dual-Grammar Outliner and Local Backlink Graph | Built Today (Source) | `v0.1.0` | `srx-editor`, `srx-index`, `srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx` |
+| Datalog Queries, Spaced Repetition, and Whiteboards | Built Today (Source) | `v0.4.0` | `srx-index`, `srx-editor`, `srx-kit`, `srx-wasm`, `srx-wit` |
+<!-- srx:sync:end:feature_spec_outliner -->
+
 * **Core outliner (`v0.1.0`):** Lossless Markdown block tree, daily journals, backlinks, flat queries, `BlockStack`, `expected_blake3` patch writes, passive `.edn` import, and six-surface parity ([design/outliner.md](../design/outliner.md)).
 * **Advanced extension (`v0.4.0`):** Stratified Datalog queries, Org-mode grammar, integer `SM-2` spaced repetition, force Graph View, YAML Whiteboards, PDF ink sidecars, and `WASI 0.3` hooks.
 * **Primary crates:** `srx-editor`, `srx-index`, `srx-kit`, `srx-ui`, `srx-tui`, `srx-web`, `srx-mobile`, `srx-proto`, `srxd`, and `srx`.

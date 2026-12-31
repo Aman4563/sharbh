@@ -1,0 +1,2001 @@
+schema_version: 1
+
+domains:
+  - id: containment
+    title: "Security & Containment"
+    summary: "Fail-closed policy checks, OS sandboxes, credential proxy isolation, air-gap bundles, and encrypted identity."
+    parity_page: /contain/
+    band5_order: 1
+  - id: editor
+    title: "Editor & Knowledge"
+    summary: "Pure-Rust rope editing, modal keymaps, diff review, large-file paging, and local graph outliner workflows."
+    parity_page: /editor/
+    band5_order: 2
+  - id: terminal
+    title: "Terminal & Multiplexer"
+    summary: "Persistent workspace-group terminal multiplexing with low idle RAM and safe escape-sequence filtering."
+    parity_page: /surfaces/
+  - id: orchestration
+    title: "Orchestration & Bots"
+    summary: "Durable task DAGs, multi-agent coordination, local project boards, thread hubs, and self-hosted automation bots."
+    parity_page: /workflows/
+    band5_order: 3
+  - id: models
+    title: "Models, Routing & Tokens"
+    summary: "Offline provider catalog, multi-account rotation, quota pacing, local inference, and six-stage context compression."
+    parity_page: /models/
+  - id: verification
+    title: "Verification & Assurance"
+    summary: "Risk-tiered verification gates, blind holdout checks, formal policy proofs, and offline containment drills."
+    parity_page: /benchmarks/
+    band5_order: 4
+  - id: vcs
+    title: "Version Control & Worktrees"
+    summary: "Git 3.0 reads, copy-on-write worktrees, shadow-Git checkpoints, causal sub-commit history, and merge queues."
+    parity_page: /zed/
+    band5_order: 5
+  - id: collaboration
+    title: "Collaboration & Mesh"
+    summary: "Zero-SaaS peer sync, encrypted team spaces, multiplayer workspaces, blob swarms, and optional local proximity."
+    parity_page: /roam/
+  - id: surfaces
+    title: "Six Native Surfaces"
+    summary: "One local daemon serving CLI, TUI, Desktop, Web, Mobile, Tablet, and read-only TV with consistent accessibility."
+    parity_page: /surfaces/
+    band5_order: 6
+  - id: extensibility
+    title: "Protocols, Plugins & Browser"
+    summary: "Clean-room MCP, ACP, LSP, and DAP runtimes, signed plugins, scripted tool chaining, and isolated browser control."
+    parity_page: /customizations/
+
+capabilities:
+  - id: cedar-policy-gate
+    domain: containment
+    title: "Fail-Closed Policy Gate"
+    summary: "Checks every agent tool call against typed authorization rules before execution with zero raw secrets."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /contain/
+      - /enterprise/
+    adrs:
+      - ADR-0007
+    design_docs:
+      - design/hardening.md
+    specs:
+      - specs/sandbox.md
+      - features/security.md
+    freeze_ids:
+      - FF-021
+    crates:
+      - srx-policy
+      - srx-sandbox
+    evidence:
+      - crates/srx-policy/src/lib.rs
+      - crates/srx-policy/policies/baseline.cedar
+
+  - id: credential-proxy-isolation
+    domain: containment
+    title: "Host Credential Proxy and SSRF Guard"
+    summary: "Keeps API keys inside the OS keyring and injects scoped tokens only on pinned outbound hosts."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /contain/
+      - /enterprise/
+    adrs:
+      - ADR-0035
+    specs:
+      - specs/sandbox.md
+      - features/security.md
+    freeze_ids:
+      - FF-008
+      - FF-012
+      - FF-027
+      - FF-028
+      - FF-118
+    crates:
+      - srx-sandbox
+      - srx-sandbox-sys
+    evidence:
+      - crates/srx-sandbox/src/proxy_server.rs
+      - crates/srx-sandbox/src/broker.rs
+      - crates/srx-sandbox/src/oauth.rs
+
+  - id: org-mdm-policy-layer
+    domain: containment
+    title: "Managed Organization Policy Layer"
+    summary: "Applies tighten-only root-owned policy overrides so repository configs cannot weaken host security."
+    maturity: staged
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    specs:
+      - specs/sandbox.md
+      - features/security.md
+    freeze_ids:
+      - FF-011
+    crates:
+      - srx-policy
+      - srx-kernel
+
+  - id: microvm-sandbox-interop
+    domain: containment
+    title: "Optional MicroVM Sandbox Backend"
+    summary: "Isolates untrusted workloads behind an out-of-process virtual machine boundary on supported hosts."
+    maturity: staged
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0008
+    specs:
+      - specs/sandbox.md
+      - features/security.md
+    freeze_ids:
+      - FF-259
+    crates:
+      - srx-sandbox
+      - srx-sandbox-sys
+
+  - id: hybrid-pqc-tls
+    domain: containment
+    title: "Hybrid Post-Quantum Transport Security"
+    summary: "Pairs classical and post-quantum key exchange for hardened TLS links and detached signatures."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0010
+    specs:
+      - specs/sandbox.md
+      - features/airgap.md
+    freeze_ids:
+      - FF-260
+    crates:
+      - srx-sandbox
+      - srx-sandbox-sys
+      - srx-policy
+    evidence:
+      - crates/srx-sandbox/src/pqc_tls.rs
+
+  - id: airgap-offline-depots
+    domain: containment
+    title: "Air-Gapped Mode and Offline Transfer Bundles"
+    summary: "Verifies zero-network operation and transfers secret-scrubbed bundles through quarantine import."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0017
+    design_docs:
+      - design/airgap.md
+    specs:
+      - specs/sandbox.md
+      - features/airgap.md
+    freeze_ids:
+      - FF-195
+      - FF-196
+      - FF-197
+      - FF-198
+      - FF-199
+    crates:
+      - srx-sys
+      - srx-sandbox
+      - srx-store
+      - srx-kernel
+      - srx
+    evidence:
+      - crates/srx-sys/src/depot.rs
+
+  - id: local-identity-core
+    domain: containment
+    title: "Local Cryptographic Identity and Recovery Kit"
+    summary: "Manages local device keys, causal identity logs, and two non-secret synced setting vaults."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - mobile
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0025
+    design_docs:
+      - design/identity.md
+    specs:
+      - specs/kernel.md
+      - features/identity.md
+    freeze_ids:
+      - FF-217
+      - FF-218
+      - FF-219
+      - FF-220
+      - FF-221
+      - FF-222
+    crates:
+      - srx-store
+      - srx-collab
+      - srx-policy
+      - srxd
+      - srx
+    evidence:
+      - crates/srx-store/src/identity_db.rs
+
+  - id: sensitive-identity-vaults
+    domain: containment
+    title: "Sensitive Policy, Secret, and History Vaults"
+    summary: "Protects synced security policies, static keys, and scrubbed history behind approval receipts."
+    maturity: staged
+    target_release: v0.3.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0027
+    specs:
+      - specs/collab.md
+      - features/identity.md
+    freeze_ids:
+      - FF-223
+      - FF-224
+      - FF-225
+    crates:
+      - srx-store
+      - srx-policy
+      - srx-collab
+      - srxd
+
+  - id: pqc-identity-federation
+    domain: containment
+    title: "Stateless Federation and Isolated Profiles"
+    summary: "Adds post-quantum envelopes, stateless OIDC device flow, and strictly isolated user profiles."
+    maturity: staged
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0031
+    specs:
+      - specs/collab.md
+      - features/identity.md
+    freeze_ids:
+      - FF-226
+      - FF-227
+      - FF-228
+    crates:
+      - srx-store
+      - srx-policy
+      - srx-collab
+      - srxd
+      - srx
+
+  - id: signed-delta-updater
+    domain: containment
+    title: "Signed Delta Updates and Safe Rollback"
+    summary: "Verifies release trust roots, rolls back bad upgrades, and replays security tables without rewinding revocations."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /downloads/
+    adrs:
+      - ADR-0043
+    design_docs:
+      - design/updater.md
+    specs:
+      - specs/sandbox.md
+    freeze_ids:
+      - FF-078
+      - FF-269
+    crates:
+      - srx-sandbox
+      - srx-policy
+      - srx-sys
+      - srx-store
+      - srx
+      - srxd
+    evidence:
+      - crates/srx-sandbox/src/updater.rs
+      - crates/srx-sys/src/update_state.rs
+      - crates/srx/src/update.rs
+
+  - id: external-host-rpc-seam
+    domain: containment
+    title: "Negotiated External Isolation Host Seam"
+    summary: "Defines optional capability-negotiated RPC hooks for an external hardened OS isolation substrate."
+    maturity: v0_1_0
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+    adrs:
+      - ADR-0033
+    specs:
+      - specs/sandbox.md
+    freeze_ids:
+      - FF-263
+    crates:
+      - srx-proto
+      - srxd
+      - srx-sandbox
+
+  - id: workspace-profiles-and-doctor
+    domain: containment
+    title: "Isolated Workspaces, Profiles, and Doctor Checks"
+    summary: "Separates profile databases, sockets, and keyring slots while diagnosing environment health offline."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /config/
+    specs:
+      - specs/kernel.md
+      - features/defaults.md
+    freeze_ids:
+      - FF-001
+      - FF-002
+      - FF-003
+      - FF-006
+      - FF-007
+      - FF-013
+      - FF-014
+      - FF-018
+      - FF-074
+    crates:
+      - srx-kernel
+      - srx-store
+      - srx-sys
+      - srx
+    evidence:
+      - crates/srx-kernel/src/lib.rs
+      - crates/srx-sys/src/lib.rs
+
+  - id: rope-editor-and-diff
+    domain: editor
+    title: "Rope Text Buffer and Visual Diff Review"
+    summary: "Provides fast immutable rope storage, line and word diffs, hash-anchored comments, and CSV previews."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /editor/
+      - /ide/
+    adrs:
+      - ADR-0004
+    specs:
+      - specs/surfaces.md
+      - features/editor.md
+    freeze_ids:
+      - FF-041
+      - FF-043
+      - FF-044
+      - FF-045
+      - FF-047
+      - FF-049
+      - FF-050
+      - FF-051
+      - FF-052
+      - FF-124
+    crates:
+      - srx-editor
+      - srx-store
+      - srx-ui
+    evidence:
+      - crates/srx-editor/src/lib.rs
+
+  - id: tree-sitter-and-lsp-ide
+    domain: editor
+    title: "Native Syntax Trees and Full IDE Ergonomics"
+    summary: "Delivers compiled syntax highlighting, quick open, command palette, notebooks, test explorer, and debugger views."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - desktop
+      - tui
+    parity_pages:
+      - /ide/
+    specs:
+      - specs/surfaces.md
+      - features/editor.md
+    freeze_ids:
+      - FF-042
+      - FF-054
+      - FF-055
+      - FF-058
+      - FF-145
+      - FF-146
+      - FF-148
+      - FF-149
+      - FF-150
+      - FF-151
+      - FF-153
+      - FF-154
+    crates:
+      - srx-editor
+      - srx-index
+      - srx-kit
+      - srx-ui
+    evidence:
+      - crates/srx-editor/src/notebook.rs
+      - crates/srx-editor/src/test_explorer.rs
+
+  - id: sublime-large-file-parity
+    domain: editor
+    title: "Large-File Paging and Keymap Parity"
+    summary: "Pages large files safely without mmap crashes and imports passive keymap, theme, and editor presets."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+      - tv
+    parity_pages:
+      - /editor/
+      - /migrate/sublime/
+    design_docs:
+      - design/sublime.md
+    specs:
+      - specs/surfaces.md
+      - features/editor.md
+    freeze_ids:
+      - FF-175
+      - FF-176
+      - FF-177
+      - FF-178
+    crates:
+      - srx-editor
+      - srx-kit
+      - srx-ui
+      - srx-tui
+      - srx-web
+      - srx-mobile
+      - srx
+    evidence:
+      - crates/srx-editor/src/paged.rs
+
+  - id: zed-modal-and-multibuffer
+    domain: editor
+    title: "Modal Editing, Multibuffers, and Inline Assist"
+    summary: "Supports Vim and Helix modal grammars, branching undo, multi-file excerpt editing, and inline edit commands."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /zed/
+      - /migrate/zed/
+    design_docs:
+      - design/zed.md
+    specs:
+      - specs/surfaces.md
+      - features/editor.md
+    freeze_ids:
+      - FF-138
+      - FF-139
+      - FF-140
+      - FF-155
+      - FF-156
+      - FF-157
+      - FF-158
+      - FF-159
+      - FF-160
+      - FF-165
+      - FF-204
+      - FF-205
+    crates:
+      - srx-editor
+      - srx-kit
+      - srx-ui
+      - srx-agent
+      - srx
+    evidence:
+      - crates/srx-editor/src/modal.rs
+      - crates/srx-editor/src/multibuffer.rs
+
+  - id: knowledge-outliner-core
+    domain: editor
+    title: "Dual-Grammar Outliner and Local Backlink Graph"
+    summary: "Indexes daily journals, page links, block references, and flat queries lazily inside marked vaults."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+      - tv
+    parity_pages:
+      - /outliner/
+      - /migrate/logseq/
+    design_docs:
+      - design/outliner.md
+    specs:
+      - specs/surfaces.md
+      - features/outliner.md
+    freeze_ids:
+      - FF-229
+      - FF-230
+      - FF-231
+      - FF-232
+    crates:
+      - srx-editor
+      - srx-index
+      - srx-kit
+      - srx-ui
+      - srx-tui
+      - srx-web
+      - srx-mobile
+      - srx
+    evidence:
+      - crates/srx-editor/src/outliner.rs
+      - crates/srx-index/src/graph.rs
+
+  - id: outliner-advanced-extensions
+    domain: editor
+    title: "Datalog Queries, Spaced Repetition, and Whiteboards"
+    summary: "Adds bounded Datalog queries, Org-mode grammar, integer SM-2 flashcards, force graphs, and PDF ink sidecars."
+    maturity: built_today
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /outliner/
+    specs:
+      - specs/surfaces.md
+      - features/outliner.md
+    freeze_ids:
+      - FF-237
+      - FF-238
+      - FF-239
+      - FF-240
+    crates:
+      - srx-index
+      - srx-editor
+      - srx-kit
+      - srx-wasm
+      - srx-wit
+    evidence:
+      - crates/srx-index/src/datalog.rs
+      - crates/srx-index/src/srs.rs
+
+  - id: hybrid-code-search
+    domain: editor
+    title: "Trigram and Hybrid Code Search Index"
+    summary: "Indexes repositories locally with SQLite FTS5 while respecting ignore files and skipping secret files."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /ide/
+    adrs:
+      - ADR-0003
+    specs:
+      - specs/agent.md
+      - features/tokens.md
+    freeze_ids:
+      - FF-017
+    crates:
+      - srx-index
+      - srx-index-sys
+      - srx-onnx
+    evidence:
+      - crates/srx-index/src/lib.rs
+
+  - id: persistent-pty-mux
+    domain: terminal
+    title: "Persistent Terminal Multiplexer"
+    summary: "Keeps workspace terminal groups alive across daemon restarts with bounded backpressure and filtered escapes."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /surfaces/
+    adrs:
+      - ADR-0005
+    specs:
+      - specs/pty.md
+      - features/terminal.md
+    freeze_ids:
+      - FF-059
+      - FF-060
+      - FF-061
+      - FF-121
+      - FF-123
+      - FF-251
+    crates:
+      - srx-pty
+      - srx-pty-sys
+      - srxd
+    evidence:
+      - crates/srx-pty/src/lib.rs
+      - crates/srx-pty/src/main.rs
+
+  - id: optional-ghostty-vt
+    domain: terminal
+    title: "Optional Alternate VT Parser Feature"
+    summary: "Keeps the pure-Rust terminal backend default while allowing an opt-in alternate parser build flag."
+    maturity: staged
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /surfaces/
+    specs:
+      - specs/pty.md
+      - features/terminal.md
+    freeze_ids:
+      - FF-066
+    crates:
+      - srx-pty
+
+  - id: durable-task-dag
+    domain: orchestration
+    title: "Durable Task DAG and SQLite Kernel"
+    summary: "Coordinates runs, leases, mailboxes, decision gates, and circuit breakers in crash-safe SQLite storage."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /workflows/
+    adrs:
+      - ADR-0041
+    specs:
+      - specs/kernel.md
+      - features/orchestration.md
+    freeze_ids:
+      - FF-016
+      - FF-019
+      - FF-022
+      - FF-023
+      - FF-024
+      - FF-025
+      - FF-029
+      - FF-033
+      - FF-152
+      - FF-250
+    crates:
+      - srx-kernel
+      - srx-store
+      - srxd
+      - srx-agent
+    evidence:
+      - crates/srx-kernel/src/dag.rs
+      - crates/srx-kernel/src/lease.rs
+      - crates/srx-kernel/src/breaker.rs
+
+  - id: swarm-role-coordination
+    domain: orchestration
+    title: "Parallel Swarm Planning and Loop Execution"
+    summary: "Coordinates specialist roles, proposal batches, read-only debate gates, and persistent goal loops."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /workflows/
+    design_docs:
+      - design/swarm.md
+    specs:
+      - specs/agent.md
+      - features/orchestration.md
+    freeze_ids:
+      - FF-132
+      - FF-133
+      - FF-134
+      - FF-135
+      - FF-136
+      - FF-143
+    crates:
+      - srx-agent
+      - srx-kernel
+      - srx-store
+      - srx-policy
+    evidence:
+      - crates/srx-agent/src/lib.rs
+
+  - id: git-native-project-plan
+    domain: orchestration
+    title: "Git-Native Markdown Project Management"
+    summary: "Tracks tasks, dependencies, and Mermaid graphs in versioned Markdown files with execution links."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - mobile
+    parity_pages:
+      - /workflows/
+    specs:
+      - specs/kernel.md
+      - features/plan.md
+    freeze_ids:
+      - FF-126
+      - FF-127
+      - FF-128
+      - FF-129
+      - FF-130
+      - FF-131
+    crates:
+      - srx-kernel
+      - srx-store
+      - srx-kit
+      - srx-collab
+      - srx
+    evidence:
+      - crates/srx-kernel/src/plan.rs
+
+  - id: thread-hub-control-plane
+    domain: orchestration
+    title: "Multi-Agent Thread Hub and Live Steering"
+    summary: "Runs one local control plane for steering, queueing, mid-thread model swaps, and turn checkpoints."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+      - tv
+    parity_pages:
+      - /t3code/
+      - /migrate/t3code/
+    design_docs:
+      - design/t3code.md
+    specs:
+      - specs/surfaces.md
+      - features/orchestration.md
+    freeze_ids:
+      - FF-187
+      - FF-188
+      - FF-189
+      - FF-190
+      - FF-191
+      - FF-192
+      - FF-193
+      - FF-194
+    crates:
+      - srx-proto
+      - srxd
+      - srx-agent
+      - srx-web
+      - srx-ui
+      - srx-tui
+      - srx
+    evidence:
+      - crates/srx-web/src/lib.rs
+
+  - id: self-hosted-bots-and-webhooks
+    domain: orchestration
+    title: "Self-Hosted Bots, Automations, and Webhooks"
+    summary: "Runs scheduled automations, HMAC-verified webhooks, memory lanes, and chat bridges without SaaS relays."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - desktop
+      - web
+    parity_pages:
+      - /workflows/
+    design_docs:
+      - design/bots.md
+    specs:
+      - specs/agent.md
+      - features/bots.md
+    freeze_ids:
+      - FF-034
+      - FF-099
+      - FF-100
+      - FF-101
+      - FF-102
+      - FF-103
+      - FF-104
+    crates:
+      - srx-bots
+      - srx-relay
+      - srx-store
+      - srx-policy
+      - srxd
+      - srx
+    evidence:
+      - crates/srx-bots/src/room.rs
+      - crates/srx-bots/src/webhook.rs
+      - crates/srx-bots/src/memory.rs
+
+  - id: forge-and-tracker-providers
+    domain: orchestration
+    title: "Unified Forge and Issue Tracker Bridges"
+    summary: "Connects GitHub, GitLab, Bitbucket, Azure DevOps, Gitea, Linear, and Jira strictly through the credential proxy."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+      - web
+    parity_pages:
+      - /workflows/
+    specs:
+      - specs/agent.md
+      - features/orchestration.md
+    freeze_ids:
+      - FF-081
+      - FF-082
+      - FF-083
+      - FF-084
+      - FF-085
+      - FF-086
+      - FF-087
+    crates:
+      - srx-agent
+      - srx-sandbox
+    evidence:
+      - crates/srx-agent/src/lib.rs
+
+  - id: session-history-and-dream
+    domain: orchestration
+    title: "Imported Transcript Search and Memory Consolidation"
+    summary: "Searches user-selected transcripts after secret scrubbing and consolidates preferences between active turns."
+    maturity: built_today
+    target_release: v0.2.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /workflows/
+    specs:
+      - specs/agent.md
+      - features/frontier.md
+    freeze_ids:
+      - FF-005
+      - FF-119
+    crates:
+      - srx-index
+      - srx-dream
+      - srx-agent
+    evidence:
+      - crates/srx-dream/src/lib.rs
+
+  - id: offline-provider-catalog
+    domain: models
+    title: "42-Provider Offline Catalog and Local Router"
+    summary: "Routes cloud, enterprise, router, and local air-gapped inference engines through one lightweight catalog."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /models/
+    adrs:
+      - ADR-0006
+      - ADR-0011
+    design_docs:
+      - design/inference.md
+    specs:
+      - specs/compute.md
+      - features/auth.md
+      - features/compute.md
+    freeze_ids:
+      - FF-038
+      - FF-180
+    crates:
+      - srx-llm
+      - srx-sandbox
+    evidence:
+      - crates/srx-llm/src/catalog.rs
+
+  - id: quota-pool-and-rotation
+    domain: models
+    title: "Subscription Quota Tracking and Sticky Rotation"
+    summary: "Tracks rate-limit windows, pins cache-warm accounts, and quarantines exhausted credentials automatically."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - mobile
+    parity_pages:
+      - /models/
+    adrs:
+      - ADR-0030
+    design_docs:
+      - design/quota.md
+    specs:
+      - specs/agent.md
+      - features/auth.md
+    freeze_ids:
+      - FF-030
+      - FF-031
+      - FF-032
+      - FF-262
+    crates:
+      - srx-llm
+      - srx-sandbox
+      - srx-store
+      - srx-relay
+      - srx-mobile
+    evidence:
+      - crates/srx-llm/src/quota.rs
+      - crates/srx-llm/src/pool.rs
+
+  - id: six-stage-token-compression
+    domain: models
+    title: "Six-Stage Context Compression and Lossless CAS"
+    summary: "Compresses shell noise and JSON outputs into content-addressed spans while keeping prompt prefixes stable."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /workflows/
+    specs:
+      - specs/agent.md
+      - features/tokens.md
+    freeze_ids:
+      - FF-020
+      - FF-026
+      - FF-252
+    crates:
+      - srx-agent
+      - srx-pty
+      - srx-index
+      - srx-llm
+    evidence:
+      - crates/srx-agent/src/cas.rs
+
+  - id: remote-compute-and-cluster
+    domain: models
+    title: "Remote SSH, WSL, Cloud VMs, and Cluster Burst"
+    summary: "Dispatches workloads to SSH hosts, WSL 2 guests, TTL cloud VMs, and optional cluster pools with zero local Docker."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /surfaces/
+    specs:
+      - specs/compute.md
+      - features/compute.md
+    freeze_ids:
+      - FF-010
+      - FF-110
+      - FF-111
+      - FF-112
+      - FF-113
+      - FF-114
+      - FF-120
+      - FF-122
+      - FF-162
+      - FF-166
+    crates:
+      - srx-remote
+      - srx-cluster
+      - srxd
+      - srx-store
+    evidence:
+      - crates/srx-remote/src/lib.rs
+
+  - id: verification-lanes-and-oracle
+    domain: verification
+    title: "Verification Lanes, Blind Holdouts, and STE Linter"
+    summary: "Separates blind acceptance checks from agent sandboxes and enforces controlled technical writing rules."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /benchmarks/
+    adrs:
+      - ADR-0023
+    design_docs:
+      - design/benchmarks.md
+    specs:
+      - specs/verify.md
+      - features/verification.md
+    freeze_ids:
+      - FF-040
+      - FF-057
+      - FF-253
+    crates:
+      - srx-verify
+      - srx-oracle
+      - srx-lint
+    evidence:
+      - crates/srx-verify/src/antigaming.rs
+      - crates/srx-verify/src/dsse.rs
+
+  - id: offline-containment-proof
+    domain: verification
+    title: "Offline Containment Drills and Signed Proof Cards"
+    summary: "Reproduces attack scenarios locally with loopback sockets and synthetic canaries to emit verifiable receipts."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - web
+    parity_pages:
+      - /contain/
+      - /contain/replay/
+    design_docs:
+      - design/proof.md
+      - design/replay.md
+      - design/demo.md
+      - design/showcase.md
+    specs:
+      - specs/verify.md
+      - features/assurance.md
+    freeze_ids:
+      - FF-203
+    crates:
+      - srx
+      - srx-sandbox
+      - srx-oracle
+      - srx-verify
+    evidence:
+      - crates/srx/src/drill.rs
+
+  - id: preventive-assurance-controls
+    domain: verification
+    title: "Preventive Assurance and Monotonic Architecture Gates"
+    summary: "Enforces seven dev-time security controls, monotonic crate layering, and single-writer audit custody."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /enterprise/
+      - /benchmarks/
+    adrs:
+      - ADR-0034
+      - ADR-0040
+    design_docs:
+      - design/assurance.md
+      - design/rings.md
+      - design/convergence.md
+    specs:
+      - specs/verify.md
+      - features/assurance.md
+    freeze_ids:
+      - FF-249
+      - FF-267
+    crates:
+      - srx-verify
+      - srx-policy
+      - srx-store
+      - srx-cluster
+      - srxd
+    evidence:
+      - crates/srx-verify/src/review_proof.rs
+
+  - id: reality-to-proof-contracts
+    domain: verification
+    title: "Cross-Repo Contracts and Causal Incident Reproducers"
+    summary: "Plans expand-migrate-contract DAGs and slices pseudonymized trace read-sets for offline replay."
+    maturity: built_today
+    target_release: v0.3.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /benchmarks/
+    design_docs:
+      - design/contracts.md
+      - design/repro.md
+      - design/reality.md
+      - design/review.md
+    specs:
+      - specs/verify.md
+      - features/assurance.md
+    crates:
+      - srx-verify
+      - srx-vcs
+      - srxd
+    evidence:
+      - crates/srx-verify/src/contracts.rs
+      - crates/srx-verify/src/replay_tape.rs
+
+  - id: frontier-and-havo-drafts
+    domain: verification
+    title: "Verified Execution Context and Attention Routing Proposals"
+    summary: "Proposes hybrid context leases, reversibility-first review queues, and future-cost badges for later releases."
+    maturity: draft_rfc
+    target_release: draft
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /benchmarks/
+    design_docs:
+      - design/frontier.md
+      - design/attention.md
+      - design/bootstrap.md
+    specs:
+      - specs/verify.md
+      - features/frontier.md
+    crates:
+      - srx-verify
+      - srx-kernel
+      - srx-store
+      - srxd
+
+  - id: git3-cow-worktrees
+    domain: vcs
+    title: "Git 3.0 Reads, CoW Worktrees, and Safe Rollback"
+    summary: "Clones worktrees with OS copy-on-write, guards reverts against dirty edits, and tracks AI blame provenance."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /zed/
+      - /workflows/
+    adrs:
+      - ADR-0002
+    specs:
+      - specs/collab.md
+      - features/vcs.md
+    freeze_ids:
+      - FF-004
+      - FF-015
+      - FF-046
+      - FF-048
+      - FF-161
+    crates:
+      - srx-vcs
+      - srx-sys
+      - srx-store
+    evidence:
+      - crates/srx-vcs/src/cow.rs
+      - crates/srx-vcs/src/ghost.rs
+      - crates/srx-vcs/src/refinery.rs
+
+  - id: causal-delta-log
+    domain: vcs
+    title: "Causal Sub-Commit History and Virtual Worktrees"
+    summary: "Records sub-commit operations, anchored review threads, and immutable rewinds with zero hosted SaaS dependency."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+      - web
+    parity_pages:
+      - /zed/
+      - /migrate/zed/
+    specs:
+      - specs/collab.md
+      - features/vcs.md
+    freeze_ids:
+      - FF-206
+      - FF-207
+    crates:
+      - srx-vcs
+      - srx-ui
+      - srx-web
+      - srx
+    evidence:
+      - crates/srx-vcs/src/delta.rs
+
+  - id: local-crdt-and-av-collab
+    domain: collaboration
+    title: "Zero-SaaS P2P Collaboration and Audio/Video Rooms"
+    summary: "Syncs documents, threads, and follow-mode sessions over signed CRDT deltas and QUIC peer transport."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /roam/
+      - /zed/
+    specs:
+      - specs/collab.md
+      - features/collaboration.md
+    freeze_ids:
+      - FF-105
+      - FF-163
+    crates:
+      - srx-collab
+      - srx-relay
+    evidence:
+      - crates/srx-collab/src/crdt.rs
+
+  - id: multiplayer-roam-workspaces
+    domain: collaboration
+    title: "Multiplayer Workspaces, Invites, and Sketch Canvas"
+    summary: "Adds hierarchical places, role-bearing invites, shared sketch boards, declarative cards, and onboarding."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+      - tv
+    parity_pages:
+      - /roam/
+      - /migrate/roam/
+    design_docs:
+      - design/roam.md
+    specs:
+      - specs/collab.md
+      - features/spaces.md
+    freeze_ids:
+      - FF-241
+      - FF-242
+      - FF-243
+      - FF-244
+      - FF-245
+      - FF-246
+      - FF-247
+      - FF-248
+    crates:
+      - srx-proto
+      - srx-policy
+      - srx-store
+      - srx-kit
+      - srxd
+      - srx-ui
+      - srx-web
+      - srx-mobile
+      - srx
+    evidence:
+      - crates/srx-store/src/roam.rs
+      - crates/srx-kit/src/roam.rs
+
+  - id: team-spaces-blind-mailbox
+    domain: collaboration
+    title: "Multi-Principal Team Spaces and Blind Mailbox"
+    summary: "Rotates space keys on member removal and relays encrypted cross-device approvals without SQLite on the relay."
+    maturity: built_today
+    target_release: v0.3.0
+    surfaces:
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /roam/
+    adrs:
+      - ADR-0036
+    design_docs:
+      - design/spaces.md
+    specs:
+      - specs/collab.md
+      - features/spaces.md
+    freeze_ids:
+      - FF-265
+    crates:
+      - srx-kernel
+      - srx-collab
+      - srx-store
+      - srx-relay
+      - srx-web
+      - srx-mobile
+    evidence:
+      - crates/srx-store/src/spaces_db.rs
+
+  - id: blob-swarms-and-mesh
+    domain: collaboration
+    title: "Content-Verified Blob Swarms and Compute Mesh"
+    summary: "Transfers large artifacts over verified peer swarms and offloads approved jobs across personal devices."
+    maturity: built_today
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /surfaces/
+    adrs:
+      - ADR-0016
+      - ADR-0022
+    design_docs:
+      - design/blobs.md
+      - design/mesh.md
+    specs:
+      - specs/collab.md
+      - features/mesh.md
+    freeze_ids:
+      - FF-208
+      - FF-209
+      - FF-210
+      - FF-211
+      - FF-212
+    crates:
+      - srx-collab
+      - srx-remote
+      - srx-llm
+      - srxd
+      - srx
+    evidence:
+      - crates/srx-collab/src/lib.rs
+
+  - id: ble-proximity-sync
+    domain: collaboration
+    title: "Default-Off BLE Proximity Sync"
+    summary: "Pairs nearby desktop devices manually over GATT for small offline sync packets when enabled."
+    maturity: staged
+    target_release: v0.3.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /surfaces/
+    adrs:
+      - ADR-0018
+    design_docs:
+      - design/proximity.md
+    specs:
+      - specs/collab.md
+      - features/mesh.md
+    freeze_ids:
+      - FF-200
+      - FF-201
+      - FF-202
+    crates:
+      - srx-collab
+      - srx-sandbox-sys
+      - srxd
+      - srx
+
+  - id: desktop-workbench-and-shell
+    domain: surfaces
+    title: "Native Desktop Workbench and Pure-Canvas Mode"
+    summary: "Unifies the GPU desktop workbench with adaptive minimal chrome, quick summon palette, and deep-link guards."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+      - tv
+    parity_pages:
+      - /surfaces/
+      - /config/
+    adrs:
+      - ADR-0001
+    design_docs:
+      - design/workbench.md
+      - design/minimal.md
+      - design/view.md
+      - design/switchblade.md
+    specs:
+      - specs/surfaces.md
+      - features/surfaces.md
+    freeze_ids:
+      - FF-067
+      - FF-068
+      - FF-069
+      - FF-070
+      - FF-071
+      - FF-072
+      - FF-073
+      - FF-075
+      - FF-076
+      - FF-077
+      - FF-079
+      - FF-141
+      - FF-268
+    crates:
+      - srx-ui
+      - srx-kit
+      - srx-sys
+      - srxd
+      - srx
+    evidence:
+      - crates/srx-kit/src/workbench.rs
+      - crates/srx-kit/src/ref_uri.rs
+      - crates/srx/src/palette.rs
+
+  - id: adaptive-fidelity-morph
+    domain: surfaces
+    title: "Adaptive Visual Fidelity and Morph Profiles"
+    summary: "Scales visual effects cleanly to display refresh rate and hardware headroom while keeping core text crisp."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /showcase/
+    design_docs:
+      - design/morph.md
+    specs:
+      - specs/surfaces.md
+      - features/surfaces.md
+    freeze_ids:
+      - FF-213
+      - FF-214
+      - FF-215
+      - FF-216
+    crates:
+      - srx-kit
+      - srx-ui
+      - srx-tui
+      - srx-proto
+    evidence:
+      - crates/srx-kit/src/morph.rs
+
+  - id: cli-tui-and-session-parity
+    domain: surfaces
+    title: "CLI, SSH TUI, and Session Controls"
+    summary: "Runs interactive sessions, slash commands, themes, forks, and read-only side questions over SSH or local pipes."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /config/
+      - /migrate/opencode/
+    design_docs:
+      - design/opencode.md
+    specs:
+      - specs/surfaces.md
+      - features/surfaces.md
+    freeze_ids:
+      - FF-062
+      - FF-063
+      - FF-064
+      - FF-065
+      - FF-179
+      - FF-181
+      - FF-182
+      - FF-183
+      - FF-184
+      - FF-233
+      - FF-234
+      - FF-235
+      - FF-236
+      - FF-254
+    crates:
+      - srx
+      - srx-tui
+      - srx-relay
+      - srx-ui
+      - srxd
+    evidence:
+      - crates/srx-tui/src/lib.rs
+      - crates/srx-relay/src/lib.rs
+
+  - id: mobile-relay-web-and-tv
+    domain: surfaces
+    title: "Mobile Companion, Zero-Storage Web, and TV Kiosk"
+    summary: "Connects iOS and Android apps over encrypted push boxes, zero-storage web views, and read-only TV wallboards."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - web
+      - mobile
+      - tablet
+      - tv
+    parity_pages:
+      - /surfaces/
+      - /journeys/
+    specs:
+      - specs/surfaces.md
+      - features/surfaces.md
+    freeze_ids:
+      - FF-080
+      - FF-088
+      - FF-089
+      - FF-090
+      - FF-091
+      - FF-092
+      - FF-093
+      - FF-094
+      - FF-106
+      - FF-117
+      - FF-125
+      - FF-185
+      - FF-186
+    crates:
+      - srx-mobile
+      - srx-web
+      - srx-relay
+      - srx-kit
+    evidence:
+      - crates/srx-mobile/src/lib.rs
+      - crates/srx-kit/src/tv.rs
+
+  - id: local-voice-and-tts
+    domain: surfaces
+    title: "Local Push-to-Talk Voice and Speech Gate"
+    summary: "Runs local voice activity detection with approval gating for destructive commands and optional speech models."
+    maturity: staged
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - desktop
+      - mobile
+    parity_pages:
+      - /surfaces/
+    specs:
+      - specs/collab.md
+      - features/voice.md
+    freeze_ids:
+      - FF-107
+    crates:
+      - srx-voice
+      - srx-onnx
+
+  - id: computer-use-and-emulators
+    domain: surfaces
+    title: "Guarded Desktop Control and Mobile Emulators"
+    summary: "Default-off desktop automation with window allowlists and verified simulator and emulator controls."
+    maturity: staged
+    target_release: v0.4.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /surfaces/
+    specs:
+      - specs/surfaces.md
+    freeze_ids:
+      - FF-108
+      - FF-109
+    crates:
+      - srx-computer
+      - srx-sys
+      - srx-policy
+
+  - id: clean-room-icons-and-fonts
+    domain: surfaces
+    title: "First-Party Vector Icons and Nerd Font Suite"
+    summary: "Ships clean-room Apache-2.0 vector icons and generated symbol fonts with zero copyleft or OFL binaries."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /brand/
+      - /fonts/
+    adrs:
+      - ADR-0012
+    design_docs:
+      - design/icons.md
+      - design/font.md
+    specs:
+      - specs/surfaces.md
+    freeze_ids:
+      - FF-009
+      - FF-261
+    crates:
+      - srx-icons
+      - srx-font
+    evidence:
+      - crates/srx-icons/src/lib.rs
+      - tools/srx-font/src/lib.rs
+
+  - id: live-multi-protocol-runtime
+    domain: extensibility
+    title: "Live MCP, ACP, LSP, DAP, and Telemetry Protocols"
+    summary: "Runs clean-room MCP, ACP, async LSP, DAP debugging, SCIP graphs, SARIF reports, and opt-in OTLP traces."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+    parity_pages:
+      - /antigravity/
+      - /matrix/
+    design_docs:
+      - design/protocols.md
+    specs:
+      - specs/proto.md
+      - features/protocols.md
+    freeze_ids:
+      - FF-035
+      - FF-056
+      - FF-115
+      - FF-137
+      - FF-147
+      - FF-258
+      - FF-264
+    crates:
+      - srx-mcp
+      - srx-agent
+      - srx-index
+      - srx-debug
+      - srx-telemetry
+      - srx
+    evidence:
+      - crates/srx-mcp/src/lib.rs
+      - crates/srx-agent/src/acp_client.rs
+      - crates/srx-telemetry/src/otlp.rs
+      - crates/srx-telemetry/src/sarif.rs
+
+  - id: unified-plugins-and-marketplace
+    domain: extensibility
+    title: "Signed Plugins, Skills, and Static Marketplace"
+    summary: "Installs hash-locked plugin manifests, declarative skills, and signed tap packages with safe-mode isolation."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /customizations/
+    adrs:
+      - ADR-0014
+      - ADR-0015
+    design_docs:
+      - design/plugins.md
+      - design/marketplace.md
+      - design/platforms.md
+    specs:
+      - specs/sandbox.md
+      - features/plugins.md
+    freeze_ids:
+      - FF-036
+      - FF-037
+      - FF-116
+      - FF-142
+      - FF-164
+      - FF-167
+      - FF-168
+      - FF-169
+      - FF-170
+      - FF-171
+      - FF-172
+      - FF-173
+      - FF-174
+    crates:
+      - srx-mcp
+      - srx-wasm
+      - srx-wit
+      - srx-policy
+      - srx-kernel
+      - srx-kit
+      - srxd
+      - srx-web
+    evidence:
+      - crates/srx-mcp/src/plugin.rs
+      - crates/srx-mcp/src/customizations.rs
+      - crates/srx-mcp/src/skill.rs
+
+  - id: programmatic-code-mode
+    domain: extensibility
+    title: "Sandboxed Scripted Tool Chaining"
+    summary: "Chains policy-checked tool calls inside a pure-Rust runtime with taint tracking, rollback, and trace UI."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+    parity_pages:
+      - /workflows/
+    adrs:
+      - ADR-0029
+      - ADR-0032
+    design_docs:
+      - design/ptc.md
+      - design/codemode.md
+    specs:
+      - specs/sandbox.md
+      - features/codemode.md
+    freeze_ids:
+      - FF-039
+    crates:
+      - srx-wasm
+      - srx-proto
+      - srxd
+      - srx-kit
+      - srx-llm
+      - srx-agent
+    evidence:
+      - crates/srx-wasm/src/codemode.rs
+      - crates/srx-kit/src/ptc_trace.rs
+
+  - id: isolated-browser-and-design
+    domain: extensibility
+    title: "Out-of-Process Browser, Media, and Design Mode"
+    summary: "Renders PDFs and SVGs safely out of process, provides design overlays, and gates browser takeover tiers."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - tui
+      - desktop
+      - web
+      - mobile
+    parity_pages:
+      - /antigravity/
+    adrs:
+      - ADR-0037
+    design_docs:
+      - design/browser.md
+    specs:
+      - specs/surfaces.md
+      - features/browser.md
+    freeze_ids:
+      - FF-095
+      - FF-096
+      - FF-097
+      - FF-098
+      - FF-144
+      - FF-255
+      - FF-256
+      - FF-257
+      - FF-266
+    crates:
+      - srx-webview
+      - srx-design
+      - srxd
+      - srx-policy
+      - srx-proto
+    evidence:
+      - crates/srx-webview/src/pdf.rs
+      - crates/srx-webview/src/svg_preview.rs
+      - crates/srx-webview/src/cdp.rs
+      - crates/srx-design/src/overlay.rs
+
+  - id: headless-visual-verification-drive
+    domain: extensibility
+    title: "Headless UI Driver and Pixel Diff Engine"
+    summary: "Verifies desktop and terminal layout regressions deterministically inside development and CI builds."
+    maturity: built_today
+    target_release: v0.1.0
+    surfaces:
+      - cli
+      - desktop
+    parity_pages:
+      - /benchmarks/
+    specs:
+      - specs/surfaces.md
+    freeze_ids:
+      - FF-053
+    crates:
+      - srx-drive
+    evidence:
+      - crates/srx-drive/src/lib.rs
+
+non_product_design_docs:
+  - path: design/arcade.md
+    category: brand_web
+    reason: "Interactive website learning arcade specification."
+  - path: design/architecture.md
+    category: meta
+    reason: "Master system architecture overview document."
+  - path: design/brand.md
+    category: brand_web
+    reason: "Visual design-token specification backing brand/."
+  - path: design/branding.md
+    category: brand_web
+    reason: "Draft cross-site branding alignment notes."
+  - path: design/business.md
+    category: gtm
+    reason: "Commercial model and Apache-2.0 revenue boundary."
+  - path: design/diligence.md
+    category: gtm
+    reason: "Buyer discovery interview guide and diligence checklist."
+  - path: design/editorial.md
+    category: brand_web
+    reason: "Five-site editorial layout and typography standard."
+  - path: design/enterprise.md
+    category: gtm
+    reason: "Staged enterprise custody and SKU taxonomy."
+  - path: design/faq.md
+    category: gtm
+    reason: "Enterprise security and pilot FAQ."
+  - path: design/fix.md
+    category: ops
+    reason: "Internal repository issue and PR triage workflow."
+  - path: design/flagship.md
+    category: brand_web
+    reason: "Website flagship WebGL2 showcase game specification."
+  - path: design/games.md
+    category: brand_web
+    reason: "Draft website games rationalization notes."
+  - path: design/gtm.md
+    category: gtm
+    reason: "Master go-to-market and displacement strategy."
+  - path: design/journeys.md
+    category: meta
+    reason: "End-to-end developer journey synthesis."
+  - path: design/labs.md
+    category: governance
+    reason: "External Room A clean-room separation corpus rules."
+  - path: design/landscape.md
+    category: meta
+    reason: "16-track market verdict matrix and glossary."
+  - path: design/linkedin.md
+    category: gtm
+    reason: "Social media presence plan."
+  - path: design/manikya.md
+    category: brand_web
+    reason: "Color palette and visual identity specification."
+  - path: design/narrative.md
+    category: brand_web
+    reason: "Public narrative architecture and flight rules."
+  - path: design/onboarding.md
+    category: ops
+    reason: "Open-source contributor onboarding guide."
+  - path: design/optics.md
+    category: brand_web
+    reason: "Draft WebGL2 showcase lighting and optics brief."
+  - path: design/pillars.md
+    category: brand_web
+    reason: "Public website pillar rollout and TLS deploy plan."
+  - path: design/pilot.md
+    category: gtm
+    reason: "Design partner pilot evaluation guide."
+  - path: design/pitch.md
+    category: gtm
+    reason: "Investor pitch deck and web presentation spec."
+  - path: design/portal.md
+    category: brand_web
+    reason: "Multi-surface static web portal architecture."
+  - path: design/principles.md
+    category: governance
+    reason: "Core principles brainstorm ledger."
+  - path: design/reference.md
+    category: meta
+    reason: "Source-verified documentation architecture."
+  - path: design/reliability.md
+    category: ops
+    reason: "Internal UI reliability gate plan."
+  - path: design/roadmap.md
+    category: meta
+    reason: "Release milestone roadmap and crate partition."
+  - path: design/settings.md
+    category: meta
+    reason: "Cross-ADE settings synthesis reference."
+  - path: design/sharbh.md
+    category: meta
+    reason: "High-level concept brief and strategic frameworks."
+  - path: design/shop.md
+    category: gtm
+    reason: "Community merchandise store plan."
+  - path: design/sovereignty.md
+    category: governance
+    reason: "Licensing, DCO, and hostile-takeover defense."
+  - path: design/storage.md
+    category: ops
+    reason: "Developer disk-bounded worktree workflow."
+  - path: design/testing.md
+    category: ops
+    reason: "Contributor TDD and CI verification pipeline."
+  - path: design/toolkit.md
+    category: ops
+    reason: "Cross-repository golden-vector parity spec."
+  - path: design/venture.md
+    category: gtm
+    reason: "Investor readiness and proof-gate framing."
+  - path: design/voice.md
+    category: brand_web
+    reason: "Verbal identity and locked tagline guide."
+  - path: design/vyuha.md
+    category: governance
+    reason: "Multi-repository organization alignment plan."
+  - path: design/websites.md
+    category: brand_web
+    reason: "Draft five-website parity and caching plan."
+  - path: design/workflows.md
+    category: ops
+    reason: "Parallel repository workflow brief."
+
+non_product_adrs:
+  - id: ADR-0009
+    category: external_track
+    reason: "Isolates optional companion compiler track outside main runtime."
+  - id: ADR-0013
+    category: external_track
+    reason: "Website procedural WebGL2 learning arcade tool."
+  - id: ADR-0019
+    category: governance
+    reason: "Sole Apache-2.0 licensing, DCO, and clean-room boundary."
+  - id: ADR-0020
+    category: governance
+    reason: "Zero-entitlement commercial boundary and repo split."
+  - id: ADR-0024
+    category: dev_workflow
+    reason: "Internal repository issue and PR triage CLI workflow."
+  - id: ADR-0026
+    category: dev_workflow
+    reason: "Contributor TDD and headless UI test harness policy."
+  - id: ADR-0039
+    category: dev_workflow
+    reason: "Grok Build dev-time runtime projection files."

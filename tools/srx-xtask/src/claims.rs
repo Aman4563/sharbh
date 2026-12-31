@@ -228,7 +228,11 @@ fn scanned_documents(repo_root: &Path) -> Result<Vec<String>, String> {
     let specs = repo_root.join("specs");
     let entries =
         fs::read_dir(&specs).map_err(|e| format!("Cannot read {}: {e}", specs.display()))?;
-    let mut docs = vec!["README.md".to_owned(), "design/roadmap.md".to_owned()];
+    let mut docs = vec![
+        "README.md".to_owned(),
+        "design/roadmap.md".to_owned(),
+        "features/catalog.yaml".to_owned(),
+    ];
     for entry in entries {
         let name = entry
             .map_err(|e| format!("Cannot read {}: {e}", specs.display()))?

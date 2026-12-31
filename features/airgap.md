@@ -11,6 +11,13 @@ This document summarizes zero-RF `AirgapLocal` verification, hybrid post-quantum
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_airgap -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Hybrid Post-Quantum Transport Security | Built Today (Source) | `v0.2.0` | `srx-sandbox`, `srx-sandbox-sys`, `srx-policy` |
+| Air-Gapped Mode and Offline Transfer Bundles | Built Today (Source) | `v0.2.0` | `srx-sys`, `srx-sandbox`, `srx-store`, `srx-kernel`, `srx` |
+<!-- srx:sync:end:feature_spec_airgap -->
+
 * **Hybrid PQC trust plane:** `X25519MLKEM768` TLS 1.3 and external `-fno-lto` `srx-pqc-sys` archive behind strict ACVP KAT gates ([ADR-0010](../adr/0010-pqc.md)).
 * **Offline depot bundles (`v0.2.0`):** Single `.srx-depot/` format, pre-pack `StreamingSecretScrubber`, single-use `AirgapExportReceipt`, `0700` quarantine import, and `srx doctor --airgap` ([ADR-0017](../adr/0017-airgap.md)).
 * **Primary crates:** `srx-sys`, `srx-sandbox`, `srx-sandbox-sys`, `srx-policy`, `srx-store`, `srx-kernel`, `srx-onnx`, `srx-vcs`, and `srx`.

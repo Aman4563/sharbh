@@ -10,6 +10,9 @@
 <!-- srx:sync:start:features_index_summary -->
 * **Version:** `0.0.1` | **Feature Docs:** 31 (`27` subsystem specs, `matrix.md`, `freeze.md`, `unified.md`, `wishlist.md`) | **Planned Crates:** `44` (`21 + 8 + 5 + 10 = 44`)
 <!-- srx:sync:end:features_index_summary -->
+<!-- srx:sync:start:features_catalog_summary -->
+* **Cataloged Capabilities:** 56 across 10 domains | **Built Today (Source):** 46 | **Target `v0.1.0`:** 1 | **Planned `v0.2`–`v0.4`:** 8 | **Draft RFC:** 1
+<!-- srx:sync:end:features_catalog_summary -->
 
 This folder defines every Sharbh product capability. Each specification maps user-facing features to pure-Rust binaries, frozen ADRs, security boundaries, and verification lanes.
 

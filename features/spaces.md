@@ -11,6 +11,13 @@ This document summarizes multiplayer `Places`/`Things` workspaces, role-bearing 
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_spaces -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Multiplayer Workspaces, Invites, and Sketch Canvas | Built Today (Source) | `v0.1.0` | `srx-proto`, `srx-policy`, `srx-store`, `srx-kit`, `srxd`, `srx-ui`, `srx-web`, `srx-mobile`, `srx` |
+| Multi-Principal Team Spaces and Blind Mailbox | Built Today (Source) | `v0.3.0` | `srx-kernel`, `srx-collab`, `srx-store`, `srx-relay`, `srx-web`, `srx-mobile` |
+<!-- srx:sync:end:feature_spec_spaces -->
+
 * **Multiplayer Roam (`v0.1.0`):** Hierarchical `Places`/`Things`, `4`-rung RBAC, scoped invites, `Chat Mode`, `ReturnsDoc`, `Handoff`, `Canvas`, declarative `Widgets`, `Inbox`, and `12`-step onboarding ([design/roam.md](../design/roam.md)).
 * **Team Spaces (`v0.3.0`):** `SpaceMembershipDag`, per-Space `0600` `srx-spaces.db`, atomic `RemoveMemberAndRotate`, zero-SQLite `14 d` `BlindMailbox`, and `0 B JS` edit-confirm ([ADR-0036](../adr/0036-spaces.md)).
 * **Primary crates:** `srx-kernel`, `srx-collab`, `srx-store`, `srx-relay`, `srx-policy`, `srx-kit`, `srx-ui`, `srx-web`, `srx-mobile`, `srxd`, and `srx`.

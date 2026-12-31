@@ -294,6 +294,14 @@ fn check_features_catalog(
     out: &mut Vec<Violation>,
 ) -> io::Result<()> {
     let Some(res) = facts.features_catalog.as_ref() else {
+        if root.join("features/README.md").is_file() {
+            out.push(Violation::error(
+                crate::features::CATALOG_REL_PATH.to_owned(),
+                1,
+                "CATALOG_MISSING_FILE",
+                "Missing required canonical catalog file 'features/catalog.yaml'.".to_owned(),
+            ));
+        }
         return Ok(());
     };
     let errs = match res {
@@ -340,14 +348,34 @@ fn check_narrative(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) -> 
             message: e.message,
         });
     }
-    const STALE_TARGETS: &[&str] = &[
-        "README.md",
-        "design/gtm.md",
-        "design/business.md",
-        "design/venture.md",
+    let mut stale_targets: Vec<String> = vec![
+        "README.md".to_owned(),
+        "design/gtm.md".to_owned(),
+        "design/business.md".to_owned(),
+        "design/venture.md".to_owned(),
+        "features/catalog.yaml".to_owned(),
     ];
-    for rel in STALE_TARGETS {
-        let p = root.join(rel);
+    let features_dir = root.join("features");
+    if let Some(entries) = open_real_dir_entries(&features_dir)? {
+        let mut feat_files = Vec::new();
+        for entry in entries.take(MAX_WALK_ENTRIES) {
+            let entry = entry?;
+            let ft = entry.file_type()?;
+            if ft.is_symlink() || !ft.is_file() {
+                continue;
+            }
+            if let Some(name) = entry.file_name().to_str()
+                && name.ends_with(".md")
+                && name != "unified.md"
+            {
+                feat_files.push(format!("features/{name}"));
+            }
+        }
+        feat_files.sort();
+        stale_targets.extend(feat_files);
+    }
+    for rel in stale_targets {
+        let p = root.join(&rel);
         if !p.is_file() {
             continue;
         }
@@ -356,7 +384,7 @@ fn check_narrative(root: &Path, facts: &RepoFacts, out: &mut Vec<Violation>) -> 
             for stale in &ledger.lint_rules.banned_stale_claims {
                 if line.contains(stale.as_str()) {
                     out.push(Violation::error(
-                        (*rel).to_owned(),
+                        rel.clone(),
                         idx + 1,
                         "NARRATIVE_STALE_CLAIM",
                         format!("Stale claim '{stale}' found; sync from canonical facts."),

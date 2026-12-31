@@ -11,6 +11,12 @@ This document summarizes unified `plugin.toml` packages, signed Hub taps, and ma
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_plugins -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Signed Plugins, Skills, and Static Marketplace | Built Today (Source) | `v0.1.0` | `srx-mcp`, `srx-wasm`, `srx-wit`, `srx-policy`, `srx-kernel`, `srx-kit`, `srxd`, `srx-web` |
+<!-- srx:sync:end:feature_spec_plugins -->
+
 * **Unified manifests (`v0.1.0`):** `plugin.toml` schema, RFC 8785 `JCS` digests, regular-file `BLAKE3` lockfiles, and non-rewindable trust tables ([ADR-0015](../adr/0015-plugin.md)).
 * **Signed distribution (`v0.2.0`):** `DSSE`/`TUF` static Git taps, witness age-gates, and declarative foreign importers ([ADR-0014](../adr/0014-platforms.md)).
 * **Discovery (`v0.2.0`–`v0.3.0`):** Static `0 B JS` Hub marketplace shards and read-only `srx-web` browse ([design/marketplace.md](../design/marketplace.md)).

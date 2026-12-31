@@ -11,6 +11,13 @@ This document summarizes content-verified blob swarms, default-off BLE 5 proximi
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_mesh -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Content-Verified Blob Swarms and Compute Mesh | Built Today (Source) | `v0.4.0` | `srx-collab`, `srx-remote`, `srx-llm`, `srxd`, `srx` |
+| Default-Off BLE Proximity Sync | Planned: v0.2–v0.4 | `v0.3.0` | `srx-collab`, `srx-sandbox-sys`, `srxd`, `srx` |
+<!-- srx:sync:end:feature_spec_mesh -->
+
 * **Blob distribution:** `iroh-blobs` default transport, allowlisted `BEP 19` WebSeeds, `.srx/blobs/<name>.toml` pointers, and opt-in `blob-bt` (`BEP 52`) ([ADR-0016](../adr/0016-blobs.md)).
 * **BLE 5 proximity (`v0.3.0`):** Default-off desktop GATT-only `srx-proximity` worker with `ForegroundManual` TTL pairing and zero GPL `libdbus-1` ([ADR-0018](../adr/0018-proximity.md)).
 * **Compute mesh (`v0.4.0`):** Default-off `srx-mesh` worker, 3-ALPN mux, decoupled `srxd` preemption, and `Cedar` peer trust rules ([ADR-0022](../adr/0022-mesh.md)).

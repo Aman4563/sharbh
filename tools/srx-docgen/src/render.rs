@@ -471,6 +471,63 @@ pub fn render_block(id: &str, facts: &RepoFacts) -> Option<String> {
             total_r = r.total,
             part = r.partition_label(),
         ),
+        "features_catalog_summary" => {
+            let Some(Ok(cat)) = facts.features_catalog.as_ref() else {
+                return None;
+            };
+            let built = cat
+                .capabilities
+                .iter()
+                .filter(|c| c.maturity == crate::features::CapabilityMaturity::BuiltToday)
+                .count();
+            let v010 = cat
+                .capabilities
+                .iter()
+                .filter(|c| c.maturity == crate::features::CapabilityMaturity::V010)
+                .count();
+            let staged = cat
+                .capabilities
+                .iter()
+                .filter(|c| c.maturity == crate::features::CapabilityMaturity::Staged)
+                .count();
+            let draft = cat
+                .capabilities
+                .iter()
+                .filter(|c| c.maturity == crate::features::CapabilityMaturity::DraftRfc)
+                .count();
+            format!(
+                "* **Cataloged Capabilities:** {} across {} domains | **Built Today (Source):** {built} | **Target `v0.1.0`:** {v010} | **Planned `v0.2`–`v0.4`:** {staged} | **Draft RFC:** {draft}",
+                cat.capabilities.len(),
+                cat.domains.len()
+            )
+        }
+        other if other.starts_with("feature_spec_") => {
+            let slug = other.strip_prefix("feature_spec_")?;
+            let Some(Ok(cat)) = facts.features_catalog.as_ref() else {
+                return None;
+            };
+            let spec_rel = format!("features/{slug}.md");
+            let mut rows = String::from(
+                "| Capability | Maturity | Target | Primary Crates |\n| :--- | :--- | :--- | :--- |",
+            );
+            let mut matched = 0usize;
+            for c in &cat.capabilities {
+                if c.specs.iter().any(|s| s == &spec_rel) {
+                    matched += 1;
+                    let crates = c.crates.join("`, `");
+                    rows.push_str(&format!(
+                        "\n| {} | {} | `{}` | `{crates}` |",
+                        c.title,
+                        c.maturity.label(),
+                        c.target_release
+                    ));
+                }
+            }
+            if matched == 0 {
+                return None;
+            }
+            rows
+        }
         "research_index_summary" => format!(
             "* **Version:** `{v}` | **Verified Papers:** {papers} | **Domain Briefs:** {briefs}",
             papers = facts.paper_count,

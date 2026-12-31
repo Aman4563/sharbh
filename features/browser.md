@@ -11,6 +11,12 @@ This document summarizes out-of-process webviews, pure-Rust media previews, desi
 
 ## Scope and Canonical Sources
 
+<!-- srx:sync:start:feature_spec_browser -->
+| Capability | Maturity | Target | Primary Crates |
+| :--- | :--- | :--- | :--- |
+| Out-of-Process Browser, Media, and Design Mode | Built Today (Source) | `v0.1.0` | `srx-webview`, `srx-design`, `srxd`, `srx-policy`, `srx-proto` |
+<!-- srx:sync:end:feature_spec_browser -->
+
 * **Out-of-process webviews and media (`v0.1.0`):** Pure-Rust `hayro` PDF and `resvg` SVG previews, fail-closed `.svgz` reject, viewport RPCs, and password vault boundaries ([design/browser.md](../design/browser.md)).
 * **Design Mode (`v0.1.0`–`v0.2.0`):** `A`/`G`/`D` overlays and workspace-confined source-map lookup in `srx-design`.
 * **Split-tier takeover (`v0.4.0`):** `Static` default, opt-in `Tier A` Chromium CDP allowlist, and `Tier B` `Mandrh` viewport streaming with persistent nonce custody ([ADR-0037](../adr/0037-browser.md)).
