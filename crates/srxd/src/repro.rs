@@ -19,11 +19,85 @@ use srx_proto::{
 use srx_store::{IncidentReproducerInsert, IncidentReproducerRow};
 use srx_sys::{OsClock, SystemClock};
 use std::fs;
-use std::path::PathBuf;
+use std::io::{ErrorKind, Read as _};
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const MAX_REPRO_CAS_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_REPRO_CAS_BLOB_BYTES: u64 = (srx_proto::MAX_REPRO_SLICE_BYTES as u64) * 2 + 64 * 1024;
 const MAX_REPRO_LIST_LIMIT: u32 = 200;
+const MAX_REPRO_REPO_FILTER_BYTES: usize = 256;
+
+fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for i in 0..32 {
+        diff |= a[i] ^ b[i];
+    }
+    std::hint::black_box(diff) == 0
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CasBlobCheck {
+    Valid,
+    Missing,
+    Corrupt,
+}
+
+fn check_repro_cas_blob(path: &Path, expected_digest: &[u8; 32]) -> CasBlobCheck {
+    let mut opts = fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(srx_sys::UNIX_O_NOFOLLOW | srx_sys::UNIX_O_NONBLOCK);
+    }
+    let file = match opts.open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return CasBlobCheck::Missing,
+        Err(_) => return CasBlobCheck::Corrupt,
+    };
+    let Ok(meta) = file.metadata() else {
+        return CasBlobCheck::Corrupt;
+    };
+    if !meta.file_type().is_file() || meta.len() > MAX_REPRO_CAS_BLOB_BYTES {
+        return CasBlobCheck::Corrupt;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (meta.mode() & 0o077) != 0 || meta.nlink() != 1 {
+            return CasBlobCheck::Corrupt;
+        }
+    }
+    let mut buf = Vec::new();
+    if file
+        .take(MAX_REPRO_CAS_BLOB_BYTES.saturating_add(1))
+        .read_to_end(&mut buf)
+        .is_err()
+        || (buf.len() as u64) > MAX_REPRO_CAS_BLOB_BYTES
+    {
+        return CasBlobCheck::Corrupt;
+    }
+    let actual = *blake3::hash(&buf).as_bytes();
+    if ct_eq_32(&actual, expected_digest) {
+        CasBlobCheck::Valid
+    } else {
+        CasBlobCheck::Corrupt
+    }
+}
+
+fn validate_repro_repo_filter(raw: &str) -> Result<&str, DaemonError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_REPRO_REPO_FILTER_BYTES
+        || raw.chars().any(is_invisible_or_control)
+    {
+        return Err(DaemonError::BadRequest(format!(
+            "repo_id filter must be 1..={MAX_REPRO_REPO_FILTER_BYTES} bytes without control or invisible characters"
+        )));
+    }
+    Ok(trimmed)
+}
 
 /// Request payload for `CMD_REPRO_INSPECT` (`0x0DBE`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,14 +198,17 @@ impl DaemonRuntime {
     }
 
     fn write_repro_cas_blob(&self, bytes: &[u8]) -> Result<[u8; 32], DaemonError> {
+        use srx_sys::OsFs as _;
+
         let dir = self.repro_cas_dir();
-        fs::create_dir_all(&dir)
+        let root = srx_sys::ensure_private_dir(&dir, "repro-cas")
             .map_err(|e| DaemonError::Store(format!("create repro-cas dir: {e}")))?;
         let mut total = 0u64;
         if let Ok(rd) = fs::read_dir(&dir) {
             for ent in rd.flatten() {
-                if let Ok(meta) = ent.metadata()
-                    && meta.is_file()
+                if let Ok(meta) = fs::symlink_metadata(ent.path())
+                    && !meta.file_type().is_symlink()
+                    && meta.file_type().is_file()
                 {
                     total = total.saturating_add(meta.len());
                 }
@@ -143,11 +220,19 @@ impl DaemonRuntime {
             ));
         }
         let digest = *blake3::hash(bytes).as_bytes();
-        let path = dir.join(format!("{}.json", hex_32(&digest)));
-        if !path.exists() {
-            fs::write(&path, bytes)
-                .map_err(|e| DaemonError::Store(format!("write repro-cas blob: {e}")))?;
+        let file_name = format!("{}.json", hex_32(&digest));
+        let path = dir.join(&file_name);
+        if fs::symlink_metadata(&path).is_ok() {
+            if check_repro_cas_blob(&path, &digest) != CasBlobCheck::Valid {
+                return Err(DaemonError::Store(
+                    "existing repro-cas blob failed integrity or permission check".to_owned(),
+                ));
+            }
+            return Ok(digest);
         }
+        srx_sys::NativeFs
+            .write_atomic_under(&root, &file_name, bytes)
+            .map_err(|e| DaemonError::Store(format!("write repro-cas blob: {e}")))?;
         Ok(digest)
     }
 
@@ -245,6 +330,9 @@ impl DaemonRuntime {
             return Err(DaemonError::Policy(
                 "Cedar policy denied IngestReproBundle (raw dump or policy gate)".to_owned(),
             ));
+        }
+        if has_dump {
+            return Err(DaemonError::Policy("raw binary dump rejected".to_owned()));
         }
         if req.scrub_mode == ScrubMode::DeclassifiedPinned {
             return Err(DaemonError::Policy(
@@ -380,11 +468,12 @@ impl DaemonRuntime {
         let bundle_path = self
             .repro_cas_dir()
             .join(format!("{}.json", hex_32(&existing.bundle_cas_blake3)));
-        let (outcome, span_key) = if bundle_path.is_file() {
-            (ReproOutcome::ReproducedRed, None)
-        } else {
-            (ReproOutcome::TwinInfraDiverged, Some("cas.missing"))
-        };
+        let (outcome, span_key) =
+            match check_repro_cas_blob(&bundle_path, &existing.bundle_cas_blake3) {
+                CasBlobCheck::Valid => (ReproOutcome::ReproducedRed, None),
+                CasBlobCheck::Missing => (ReproOutcome::TwinInfraDiverged, Some("cas.missing")),
+                CasBlobCheck::Corrupt => (ReproOutcome::TwinInfraDiverged, Some("cas.corrupt")),
+            };
         let updated = {
             let db = self
                 .kernel_db
@@ -426,9 +515,13 @@ impl DaemonRuntime {
             serde_json::to_value(row_to_inspect_resp(row))
                 .map_err(|e| DaemonError::Store(e.to_string()))
         } else {
+            let repo_filter = match req.repo_id.as_deref() {
+                Some(raw) => Some(validate_repro_repo_filter(raw)?),
+                None => None,
+            };
             let limit = req.limit.unwrap_or(25).clamp(1, MAX_REPRO_LIST_LIMIT) as usize;
             let rows = db
-                .list_incident_reproducers(req.repo_id.as_deref(), limit)
+                .list_incident_reproducers(repo_filter, limit)
                 .map_err(|e| DaemonError::Store(e.to_string()))?;
             let resp = ReproListResp {
                 items: rows.into_iter().map(row_to_inspect_resp).collect(),
@@ -505,5 +598,64 @@ impl DaemonRuntime {
             counterfactual_diff_digest: diff_digest,
             diverged_repro_ids: Vec::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_repro_repo_filter_rejects_bad_values() {
+        assert_eq!(validate_repro_repo_filter(" sharbh ").ok(), Some("sharbh"));
+        let oversized = "r".repeat(MAX_REPRO_REPO_FILTER_BYTES + 1);
+        for bad in ["", "   ", oversized.as_str(), "repo\n1", "repo\u{202E}1"] {
+            assert!(matches!(
+                validate_repro_repo_filter(bad),
+                Err(DaemonError::BadRequest(_))
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_repro_cas_blob_enforces_digest_mode_nlink_and_nofollow() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("srxd-repro-cas-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let payload = br#"{"ok":true}"#;
+        let digest = *blake3::hash(payload).as_bytes();
+        let blob = dir.join(format!("{}.json", hex_32(&digest)));
+
+        assert_eq!(check_repro_cas_blob(&blob, &digest), CasBlobCheck::Missing);
+
+        fs::write(&blob, payload).unwrap_or_else(|e| panic!("write: {e}"));
+        fs::set_permissions(&blob, fs::Permissions::from_mode(0o644))
+            .unwrap_or_else(|e| panic!("chmod 644: {e}"));
+        assert_eq!(check_repro_cas_blob(&blob, &digest), CasBlobCheck::Corrupt);
+
+        fs::set_permissions(&blob, fs::Permissions::from_mode(0o600))
+            .unwrap_or_else(|e| panic!("chmod 600: {e}"));
+        assert_eq!(check_repro_cas_blob(&blob, &digest), CasBlobCheck::Valid);
+
+        let wrong_digest = *blake3::hash(b"other").as_bytes();
+        assert_eq!(
+            check_repro_cas_blob(&blob, &wrong_digest),
+            CasBlobCheck::Corrupt
+        );
+
+        let alias = dir.join("alias.json");
+        fs::hard_link(&blob, &alias).unwrap_or_else(|e| panic!("hardlink: {e}"));
+        assert_eq!(check_repro_cas_blob(&blob, &digest), CasBlobCheck::Corrupt);
+        let _ = fs::remove_file(&alias);
+
+        let sym = dir.join("sym.json");
+        std::os::unix::fs::symlink(&blob, &sym).unwrap_or_else(|e| panic!("symlink: {e}"));
+        assert_eq!(check_repro_cas_blob(&sym, &digest), CasBlobCheck::Corrupt);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
