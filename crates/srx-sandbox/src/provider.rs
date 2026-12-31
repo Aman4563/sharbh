@@ -268,6 +268,39 @@ impl LocalSandboxProvider {
         })
     }
 
+    /// Verifies `spec.command[0]` against `bin-locks.toml` (or TOFU auto-pins eligible operator-local
+    /// read-only air-gapped tools), then spawns the canonical path via [`Self::spawn_piped`].
+    pub fn spawn_piped_pinned(
+        &self,
+        spec: &SandboxSpec,
+        lock_path: &std::path::Path,
+        policy: &crate::BinLockPolicy,
+        now_secs: u64,
+    ) -> Result<(crate::PipedSandboxChild, crate::PinVerifyOutcome), SandboxError> {
+        let Some(candidate) = spec.command.first().filter(|c| !c.is_empty()) else {
+            return Err(SandboxError::PolicyDenied(
+                "sandbox command must be non-empty".to_owned(),
+            ));
+        };
+        let mut store = crate::BinLockStore::load(lock_path)?;
+        let outcome = store.resolve_or_verify(policy, std::path::Path::new(candidate), now_secs)?;
+        if matches!(outcome, crate::PinVerifyOutcome::AutoPinned(_)) {
+            store.save(lock_path)?;
+        }
+        let canonical = outcome
+            .entry()
+            .canonical_path
+            .to_str()
+            .ok_or_else(|| {
+                SandboxError::PolicyDenied("canonical binary path must be valid UTF-8".to_owned())
+            })?
+            .to_owned();
+        let mut pinned_spec = spec.clone();
+        pinned_spec.command[0] = canonical;
+        let child = self.spawn_piped(&pinned_spec)?;
+        Ok((child, outcome))
+    }
+
     #[allow(clippy::type_complexity)]
     fn spawn_internal(
         &self,
@@ -555,5 +588,104 @@ mod piped_tests {
         assert!(locate_srx_wasm_bin_from(Some(&bin_srx), None, None).is_none());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spawn_piped_pinned_tofu_auto_pins_and_blocks_drift_and_repo() -> Result<(), String> {
+        use std::io::Read;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let tmp =
+            std::env::temp_dir().join(format!("srx-spawn-pinned-{}-{stamp}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).map_err(|e| format!("mkdir tmp: {e}"))?;
+        let real_bin = tmp.join("tool-real.sh");
+        let link_bin = tmp.join("tool-link.sh");
+        let lock_path = tmp.join("state").join(crate::BIN_LOCKS_FILENAME);
+        std::fs::write(&real_bin, b"#!/bin/sh\nprintf 'pinned-ok\\n'\n")
+            .map_err(|e| format!("write real_bin: {e}"))?;
+        std::fs::set_permissions(&real_bin, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("chmod real_bin: {e}"))?;
+        symlink(&real_bin, &link_bin).map_err(|e| format!("symlink: {e}"))?;
+
+        let provider = LocalSandboxProvider::new(false);
+        let make_spec = |cmd: &std::path::Path| SandboxSpec {
+            session_id: srx_proto::SessionId([0x22; 16]),
+            requested_tier: SandboxTier::Tier3WorktreeOnly,
+            egress_tier: EgressTier::AirgapLocal,
+            worktree_root: tmp.to_string_lossy().into_owned(),
+            read_only_mounts: Vec::new(),
+            command: vec![cmd.to_string_lossy().into_owned()],
+            clean_env: std::collections::BTreeMap::new(),
+            wall_timeout: Duration::from_secs(5),
+            memory_limit_bytes: 64 * 1024 * 1024,
+            cpu_quota_percent: 100,
+            max_pids: 16,
+            local_ca_bundle_path: None,
+            proxy_listen_addr: None,
+            writable_dirs: Vec::new(),
+            allow_unix_socket_dir: None,
+            inherit_handles: Vec::new(),
+        };
+
+        let repo_policy = crate::BinLockPolicy {
+            tool_id: "repo:tool".to_owned(),
+            provenance: crate::ToolProvenance::RepoDeclared,
+            read_only: true,
+            egress_tier: EgressTier::AirgapLocal,
+        };
+        assert!(
+            provider
+                .spawn_piped_pinned(&make_spec(&link_bin), &lock_path, &repo_policy, 100)
+                .is_err(),
+            "repo-declared tool must fail closed before spawn"
+        );
+
+        let local_policy = crate::BinLockPolicy {
+            tool_id: "lsp:tool".to_owned(),
+            provenance: crate::ToolProvenance::OperatorLocal,
+            read_only: true,
+            egress_tier: EgressTier::AirgapLocal,
+        };
+        let (mut child1, outcome1) = provider
+            .spawn_piped_pinned(&make_spec(&link_bin), &lock_path, &local_policy, 101)
+            .map_err(|e| format!("first spawn_piped_pinned failed: {e}"))?;
+        assert!(matches!(outcome1, crate::PinVerifyOutcome::AutoPinned(_)));
+        let mut out1 = String::new();
+        let read_res1 = child1.stdout.read_to_string(&mut out1);
+        let _ = provider.terminate_tree(&child1.handle);
+        read_res1.map_err(|e| format!("read child1 stdout: {e}"))?;
+        assert_eq!(out1, "pinned-ok\n");
+
+        let mode = std::fs::symlink_metadata(&lock_path)
+            .map_err(|e| format!("stat lock_path: {e}"))?
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let (child2, outcome2) = provider
+            .spawn_piped_pinned(&make_spec(&link_bin), &lock_path, &local_policy, 102)
+            .map_err(|e| format!("second spawn_piped_pinned failed: {e}"))?;
+        assert!(matches!(outcome2, crate::PinVerifyOutcome::Verified(_)));
+        let _ = provider.terminate_tree(&child2.handle);
+
+        std::fs::write(&real_bin, b"#!/bin/sh\nprintf 'drifted\\n'\n")
+            .map_err(|e| format!("overwrite real_bin: {e}"))?;
+        let drift_err = provider
+            .spawn_piped_pinned(&make_spec(&link_bin), &lock_path, &local_policy, 103)
+            .err()
+            .ok_or_else(|| "expected drift error".to_owned())?;
+        assert!(
+            drift_err.to_string().contains("drift"),
+            "unexpected drift error: {drift_err}"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+        Ok(())
     }
 }

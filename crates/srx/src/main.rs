@@ -2530,6 +2530,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                     Ok(ExitCode::SUCCESS)
                 } else if args.bots {
                     Ok(bots::handle_bots_subcommand("doctor", args.state_dir, json))
+                } else if args.protocols {
+                    let dir = args.state_dir.unwrap_or_else(default_state_dir);
+                    workers::cmd_doctor_protocols(&dir, json)
                 } else if args.airgap {
                     Ok(airgap::cmd_doctor_airgap(json, args.sarif, args.advisory))
                 } else if args.verify_local {
@@ -5301,21 +5304,14 @@ fn cmd_daemon(action: DaemonAction) -> Result<(), String> {
                 json,
                 &format!(
                     "reload_gen={} active_ptys={} resumable_leases={} force_required={}",
-                    resp.reload_gen,
-                    resp.active_ptys,
-                    resp.resumable_leases,
-                    resp.force_required
+                    resp.reload_gen, resp.active_ptys, resp.resumable_leases, resp.force_required
                 ),
             )
         }
     }
 }
 
-fn print_typed_or_json<T: serde::Serialize>(
-    val: &T,
-    json: bool,
-    text: &str,
-) -> Result<(), String> {
+fn print_typed_or_json<T: serde::Serialize>(val: &T, json: bool, text: &str) -> Result<(), String> {
     let encoded = serde_json::to_value(val).map_err(|e| format!("serialize output: {e}"))?;
     print_or_json(&encoded, json, text)
 }

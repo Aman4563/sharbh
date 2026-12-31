@@ -2418,3 +2418,149 @@ fn live_srxd_projects_a2a_lsp_acp_and_serves_mcp_http_and_cli() -> Result<(), St
     let _ = fs::remove_dir_all(&work_dir);
     Ok(())
 }
+
+#[test]
+fn doctor_protocols_and_bin_locks_cli_live_roundtrip() -> Result<(), String> {
+    for bin in [
+        "srx-index",
+        "srx-agent",
+        "srx-debug-worker",
+        "srx-relay",
+        "srx-webview",
+        "srx-mcp",
+        "srx-wasm",
+        "srx-telemetry",
+        "srx-llm",
+    ] {
+        if require_sibling(bin)?.is_none() {
+            return Ok(());
+        }
+    }
+
+    let dir = temp_dir("doctor-proto")?;
+    let state_dir = dir.join("state");
+    let state_str = state_dir.to_string_lossy().into_owned();
+    let real_bin = dir.join("mock-lsp");
+    fs::write(&real_bin, b"#!/bin/sh\necho ok\n").map_err(|e| format!("write mock-lsp: {e}"))?;
+    #[cfg(unix)]
+    let target_path = {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        fs::set_permissions(&real_bin, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("chmod mock-lsp: {e}"))?;
+        let link = dir.join("mock-lsp-link");
+        symlink(&real_bin, &link).map_err(|e| format!("symlink mock-lsp: {e}"))?;
+        link
+    };
+    #[cfg(not(unix))]
+    let target_path = real_bin.clone();
+    let target_str = target_path.to_string_lossy().into_owned();
+
+    let res = (|| -> Result<(), String> {
+        let doc1_out = Command::new(srx_bin())
+            .args(["doctor", "--protocols", "--state-dir", &state_str, "--json"])
+            .output()
+            .map_err(|e| format!("run doctor --protocols: {e}"))?;
+        assert!(
+            doc1_out.status.success(),
+            "doctor --protocols failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&doc1_out.stdout),
+            String::from_utf8_lossy(&doc1_out.stderr)
+        );
+        let doc1: Value = serde_json::from_slice(&doc1_out.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(doc1["ok"], true);
+        assert!(
+            doc1["helpers"]["available"]
+                .as_u64()
+                .is_some_and(|n| n >= 9)
+        );
+        assert_eq!(doc1["checks"]["passed"], 14);
+        assert_eq!(doc1["checks"]["failed"], 0);
+        assert_eq!(doc1["bin_locks"]["pinned_count"], 0);
+
+        let pin_out = Command::new(srx_bin())
+            .args([
+                "protocols",
+                "bin-locks",
+                "pin",
+                "--state-dir",
+                &state_str,
+                "--tool-id",
+                "lsp:test",
+                "--path",
+                &target_str,
+                "--read-only",
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("run bin-locks pin: {e}"))?;
+        assert!(
+            pin_out.status.success(),
+            "bin-locks pin failed: stderr={}",
+            String::from_utf8_lossy(&pin_out.stderr)
+        );
+
+        let list_out = Command::new(srx_bin())
+            .args([
+                "protocols",
+                "bin-locks",
+                "list",
+                "--state-dir",
+                &state_str,
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("run bin-locks list: {e}"))?;
+        assert!(list_out.status.success());
+        let list_json: Value =
+            serde_json::from_slice(&list_out.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(list_json["count"], 1);
+        assert_eq!(list_json["entries"][0]["tool_id"], "lsp:test");
+
+        let verify_out = Command::new(srx_bin())
+            .args([
+                "protocols",
+                "bin-locks",
+                "verify",
+                "--state-dir",
+                &state_str,
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("run bin-locks verify: {e}"))?;
+        assert!(
+            verify_out.status.success(),
+            "bin-locks verify failed: stderr={}",
+            String::from_utf8_lossy(&verify_out.stderr)
+        );
+
+        let doc2_out = Command::new(srx_bin())
+            .args(["doctor", "--protocols", "--state-dir", &state_str, "--json"])
+            .output()
+            .map_err(|e| format!("run doctor --protocols after pin: {e}"))?;
+        assert!(doc2_out.status.success());
+        let doc2: Value = serde_json::from_slice(&doc2_out.stdout).map_err(|e| e.to_string())?;
+        assert_eq!(doc2["bin_locks"]["present"], true);
+        assert_eq!(doc2["bin_locks"]["pinned_count"], 1);
+
+        fs::write(&real_bin, b"#!/bin/sh\necho drifted\n")
+            .map_err(|e| format!("overwrite mock-lsp: {e}"))?;
+        let drift_out = Command::new(srx_bin())
+            .args([
+                "protocols",
+                "bin-locks",
+                "verify",
+                "--state-dir",
+                &state_str,
+                "--json",
+            ])
+            .output()
+            .map_err(|e| format!("run bin-locks verify after drift: {e}"))?;
+        assert!(
+            !drift_out.status.success(),
+            "expected non-zero exit on bin-locks drift"
+        );
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    res
+}

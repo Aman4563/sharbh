@@ -338,6 +338,45 @@ pub enum ProtocolsAction {
         #[arg(long)]
         json: bool,
     },
+    /// Manage operator-local bin-locks.toml binary pins (list, pin, verify).
+    BinLocks {
+        #[command(subcommand)]
+        action: BinLocksAction,
+    },
+}
+
+/// Subcommands for `srx protocols bin-locks`.
+#[derive(Debug, Subcommand)]
+pub enum BinLocksAction {
+    /// List pinned entries stored in bin-locks.toml.
+    List {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Resolve symlinks on --path and record an explicit SHA-256 pin in bin-locks.toml.
+    Pin {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        tool_id: String,
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long)]
+        read_only: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Verify one pinned entry (or all entries) with strict O_NOFOLLOW checks.
+    Verify {
+        #[arg(long)]
+        state_dir: Option<PathBuf>,
+        #[arg(long)]
+        tool_id: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 const PROTOCOL_HELPER_BINS: &[&str] = &[
@@ -1265,7 +1304,7 @@ fn run_sarif_check() -> Result<serde_json::Value, String> {
     result
 }
 
-fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String> {
+fn collect_protocols_check_report(require_all: bool) -> (bool, serde_json::Value) {
     const CHECKS: &[(&str, &str, &[&str])] = &[
         ("ag_ui", "srx-agent", &["ag-ui-check", "--json"]),
         ("dap", "srx-debug-worker", &["--self-test", "--json"]),
@@ -1490,14 +1529,219 @@ fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String
         "missing": missing,
         "checks": checks,
     });
-    let human =
-        format!("srx protocols check: ok={ok} passed={passed} failed={failed} missing={missing}");
+    (ok, val)
+}
+
+fn run_protocols_check(json: bool, require_all: bool) -> Result<ExitCode, String> {
+    let (ok, val) = collect_protocols_check_report(require_all);
+    let human = format!(
+        "srx protocols check: ok={ok} passed={} failed={} missing={}",
+        val["passed"], val["failed"], val["missing"]
+    );
     print_or_json(&val, json, &human)?;
     Ok(if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Runs `srx doctor --protocols` combining helper availability, 14 protocol checks, and `bin-locks.toml`.
+pub fn cmd_doctor_protocols(state_dir: &Path, json: bool) -> Result<ExitCode, String> {
+    let helpers = collect_protocol_helper_status();
+    let (checks_ok, checks) = collect_protocols_check_report(false);
+    let lock_path = state_dir.join(srx_sandbox::BIN_LOCKS_FILENAME);
+    let present = lock_path.exists();
+    let (bin_locks_ok, bin_locks) = match srx_sandbox::BinLockStore::load(&lock_path) {
+        Ok(store) => (
+            true,
+            serde_json::json!({
+                "ok": true,
+                "present": present,
+                "schema_version": store.schema_version,
+                "pinned_count": store.entries().len(),
+            }),
+        ),
+        Err(err) => (
+            false,
+            serde_json::json!({
+                "ok": false,
+                "present": present,
+                "schema_version": srx_sandbox::BIN_LOCKS_SCHEMA_VERSION,
+                "pinned_count": 0,
+                "error": sanitize_probe_line(err.to_string().as_bytes()),
+            }),
+        ),
+    };
+    let ok = checks_ok && bin_locks_ok;
+    let total_checks = checks["passed"].as_u64().unwrap_or(0)
+        + checks["failed"].as_u64().unwrap_or(0)
+        + checks["missing"].as_u64().unwrap_or(0);
+    let val = serde_json::json!({
+        "ok": ok,
+        "helpers": helpers,
+        "checks": checks,
+        "bin_locks": bin_locks,
+    });
+    let human = format!(
+        "srx doctor --protocols: ok={ok} helpers={}/{} checks={}/{} bin_locks={}",
+        val["helpers"]["available"],
+        val["helpers"]["total"],
+        val["checks"]["passed"],
+        total_checks,
+        val["bin_locks"]["pinned_count"]
+    );
+    print_or_json(&val, json, &human)?;
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn unix_secs_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn bin_lock_entry_json(entry: &srx_sandbox::BinLockEntry) -> serde_json::Value {
+    serde_json::json!({
+        "tool_id": entry.tool_id,
+        "canonical_path": entry.canonical_path.to_string_lossy(),
+        "sha256": entry.sha256,
+        "pinned_at_secs": entry.pinned_at_secs,
+        "read_only": entry.read_only,
+        "auto_pinned": entry.auto_pinned,
+    })
+}
+
+fn run_bin_locks_list(state_dir: &Path) -> Result<serde_json::Value, String> {
+    let lock_path = state_dir.join(srx_sandbox::BIN_LOCKS_FILENAME);
+    let store = srx_sandbox::BinLockStore::load(&lock_path).map_err(|e| e.to_string())?;
+    let entries: Vec<serde_json::Value> =
+        store.entries().values().map(bin_lock_entry_json).collect();
+    Ok(serde_json::json!({
+        "schema_version": store.schema_version,
+        "count": entries.len(),
+        "entries": entries,
+    }))
+}
+
+fn run_bin_locks_pin(
+    state_dir: &Path,
+    tool_id: &str,
+    path: &Path,
+    read_only: bool,
+    now_secs: u64,
+) -> Result<serde_json::Value, String> {
+    let safe_path = validate_cli_path_arg(path, "--path")?;
+    let lock_path = state_dir.join(srx_sandbox::BIN_LOCKS_FILENAME);
+    let mut store = srx_sandbox::BinLockStore::load(&lock_path).map_err(|e| e.to_string())?;
+    let entry = store
+        .pin_explicit(tool_id, Path::new(&safe_path), read_only, now_secs)
+        .map_err(|e| e.to_string())?;
+    store.save(&lock_path).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "status": "pinned",
+        "entry": bin_lock_entry_json(&entry),
+    }))
+}
+
+fn run_bin_locks_verify(
+    state_dir: &Path,
+    tool_id: Option<&str>,
+) -> Result<(bool, serde_json::Value), String> {
+    let lock_path = state_dir.join(srx_sandbox::BIN_LOCKS_FILENAME);
+    let store = srx_sandbox::BinLockStore::load(&lock_path).map_err(|e| e.to_string())?;
+    let mut checked = 0usize;
+    let mut failed = 0usize;
+    let mut results = Vec::new();
+    let targets: Vec<&srx_sandbox::BinLockEntry> = if let Some(id) = tool_id {
+        let Some(entry) = store.entries().get(id) else {
+            return Err(format!("tool_id '{id}' not found in bin-locks.toml"));
+        };
+        vec![entry]
+    } else {
+        store.entries().values().collect()
+    };
+    for entry in targets {
+        checked = checked.saturating_add(1);
+        match srx_sandbox::verify_canonical_binary_nofollow(&entry.canonical_path, &entry.sha256) {
+            Ok(()) => results.push(serde_json::json!({
+                "tool_id": entry.tool_id,
+                "status": "pass",
+            })),
+            Err(err) => {
+                failed = failed.saturating_add(1);
+                results.push(serde_json::json!({
+                    "tool_id": entry.tool_id,
+                    "status": "fail",
+                    "detail": sanitize_probe_line(err.to_string().as_bytes()),
+                }));
+            }
+        }
+    }
+    let ok = failed == 0;
+    Ok((
+        ok,
+        serde_json::json!({
+            "ok": ok,
+            "checked": checked,
+            "failed": failed,
+            "results": results,
+        }),
+    ))
+}
+
+fn cmd_bin_locks(action: BinLocksAction) -> Result<ExitCode, String> {
+    match action {
+        BinLocksAction::List { state_dir, json } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let val = run_bin_locks_list(&dir)?;
+            let human = format!(
+                "srx protocols bin-locks list: count={} schema_version={}",
+                val["count"], val["schema_version"]
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        BinLocksAction::Pin {
+            state_dir,
+            tool_id,
+            path,
+            read_only,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let val = run_bin_locks_pin(&dir, &tool_id, &path, read_only, unix_secs_now())?;
+            let human = format!(
+                "srx protocols bin-locks pin: tool_id={} sha256={}",
+                val["entry"]["tool_id"].as_str().unwrap_or("unknown"),
+                val["entry"]["sha256"].as_str().unwrap_or("unknown")
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        BinLocksAction::Verify {
+            state_dir,
+            tool_id,
+            json,
+        } => {
+            let dir = state_dir.unwrap_or_else(default_state_dir);
+            let (ok, val) = run_bin_locks_verify(&dir, tool_id.as_deref())?;
+            let human = format!(
+                "srx protocols bin-locks verify: ok={ok} checked={} failed={}",
+                val["checked"], val["failed"]
+            );
+            print_or_json(&val, json, &human)?;
+            Ok(if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+    }
 }
 
 pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
@@ -1726,6 +1970,7 @@ pub fn cmd_protocols(action: ProtocolsAction) -> Result<ExitCode, String> {
             print_or_json(&val, json, &human)?;
             Ok(ExitCode::SUCCESS)
         }
+        ProtocolsAction::BinLocks { action } => cmd_bin_locks(action),
     }
 }
 
@@ -2898,6 +3143,50 @@ mod tests {
         assert_eq!(bl["repo_blocked"], true);
         assert_eq!(bl["drift_blocked"], true);
         Ok(())
+    }
+
+    #[test]
+    fn bin_locks_cli_pin_list_verify_and_drift_roundtrip() -> Result<(), String> {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("srx-bin-locks-cli-{}-{stamp}", std::process::id()));
+        let _ = srx_sys::remove_dir_all_nofollow(&dir, "bin-locks cli test");
+        let res = (|| -> Result<(), String> {
+            let state_dir = dir.join("state");
+            let bin_dir = srx_sys::ensure_clean_dir(&dir.join("bin"), "bin-locks cli bin")
+                .map_err(|e| format!("mkdir bin: {e}"))?;
+            use srx_sys::OsFs;
+            srx_sys::NativeFs
+                .write_atomic_under(&bin_dir, "helper", b"cli-v1")
+                .map_err(|e| format!("write helper: {e}"))?;
+            let bin_path = dir.join("bin").join("helper");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bin_path, std::fs::Permissions::from_mode(0o755))
+                    .map_err(|e| format!("chmod helper: {e}"))?;
+            }
+            let pinned = run_bin_locks_pin(&state_dir, "lsp:cli", &bin_path, true, 123)?;
+            assert_eq!(pinned["status"], "pinned");
+            let listed = run_bin_locks_list(&state_dir)?;
+            assert_eq!(listed["count"], 1);
+            let (ok_before, verified) = run_bin_locks_verify(&state_dir, Some("lsp:cli"))?;
+            assert!(ok_before);
+            assert_eq!(verified["checked"], 1);
+            assert_eq!(verified["failed"], 0);
+            srx_sys::NativeFs
+                .write_atomic_under(&bin_dir, "helper", b"cli-v2-drift")
+                .map_err(|e| format!("overwrite helper: {e}"))?;
+            let (ok_after, drifted) = run_bin_locks_verify(&state_dir, None)?;
+            assert!(!ok_after);
+            assert_eq!(drifted["failed"], 1);
+            assert!(run_bin_locks_verify(&state_dir, Some("missing:id")).is_err());
+            Ok(())
+        })();
+        let _ = srx_sys::remove_dir_all_nofollow(&dir, "bin-locks cli test");
+        res
     }
 }
 
