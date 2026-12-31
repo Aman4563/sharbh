@@ -6,6 +6,47 @@ use srx_kit::{
     TimeInputModel, ToastSeverity,
 };
 
+const MAX_CHART_BARS: usize = 64;
+const MAX_NOTIFICATION_ROWS: usize = 128;
+
+fn escape_clean_html(input: &str) -> String {
+    let mut cleaned = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        cleaned.push(ch);
+    }
+    escape_html(&cleaned)
+}
+
 const fn severity_class(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "srx-widget-pass",
@@ -33,9 +74,9 @@ pub fn render_hotkey_recorder_html(id: &str, model: &HotkeyRecorderModel) -> Str
     format!(
         "<div class=\"srx-widget srx-widget-hotkey{cls}\" data-widget-id=\"{id}\">\
 <span class=\"srx-widget-muted\">{label}:</span> <kbd>{chord}</kbd>{tag}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        chord = escape_html(&model.display_chord()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        chord = escape_clean_html(&model.display_chord()),
     )
 }
 
@@ -51,9 +92,9 @@ pub fn render_rating_control_html(id: &str, model: &RatingControlModel) -> Strin
     format!(
         "<div class=\"srx-widget srx-widget-rating{cls}\" data-widget-id=\"{id}\" role=\"meter\" aria-valuenow=\"{val}\" aria-valuemax=\"{max}\" aria-label=\"{label}\">\
 <span class=\"srx-widget-muted\">{label}:</span> {stars} ({val}/{max}){ro}</div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        stars = escape_html(&model.format_stars()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        stars = escape_clean_html(&model.format_stars()),
         val = model.value(),
         max = model.max_stars(),
     )
@@ -70,10 +111,10 @@ pub fn render_time_input_html(id: &str, model: &TimeInputModel) -> String {
     format!(
         "<div class=\"srx-widget srx-widget-time-input{cls}\" data-widget-id=\"{id}\">\
 <span class=\"srx-widget-muted\">{label}:</span> <time>{display}</time> <span class=\"badge\">[{seg}]</span></div>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
-        display = escape_html(&model.format_display()),
-        seg = escape_html(model.active_segment().tag()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
+        display = escape_clean_html(&model.format_display()),
+        seg = escape_clean_html(model.active_segment().tag()),
     )
 }
 
@@ -82,17 +123,17 @@ pub fn render_time_input_html(id: &str, model: &TimeInputModel) -> String {
 pub fn render_metric_bar_chart_html(id: &str, model: &MetricBarChartModel) -> String {
     let mut out = format!(
         "<dl class=\"srx-widget srx-widget-bar-chart\" data-widget-id=\"{id}\" aria-label=\"{label}\">",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
     );
-    let unit = escape_html(model.unit());
-    for bar in model.bars() {
+    let unit = escape_clean_html(model.unit());
+    for bar in model.bars().iter().take(MAX_CHART_BARS) {
         let ratio = model.bar_ratio_bps(bar.value);
         let sev_cls = severity_class(bar.severity);
         out.push_str(&format!(
             "<dt class=\"{sev_cls}\">{} {}</dt><dd data-ratio-bps=\"{ratio}\">{}{unit}</dd>",
-            escape_html(bar.severity_marker()),
-            escape_html(&bar.label),
+            escape_clean_html(bar.severity_marker()),
+            escape_clean_html(&bar.label),
             bar.value,
         ));
     }
@@ -110,15 +151,15 @@ pub fn render_notification_center_html(
     let mut out = format!(
         "<section class=\"srx-widget srx-widget-notifications\" data-widget-id=\"{id}\" aria-label=\"{label}\">\
 <div><span class=\"srx-widget-muted\">{label}</span> <span class=\"badge\">unread={unread}</span></div><ul>",
-        id = escape_html(id),
-        label = escape_html(model.label()),
+        id = escape_clean_html(id),
+        label = escape_clean_html(model.label()),
         unread = model.unread_count(),
     );
-    for entry in model.visible_entries(max_rows) {
+    for entry in model.visible_entries(max_rows.min(MAX_NOTIFICATION_ROWS)) {
         let sev_cls = severity_class(entry.severity);
         out.push_str(&format!(
             "<li class=\"{sev_cls}\">{}</li>",
-            escape_html(&entry.format_row()),
+            escape_clean_html(&entry.format_row()),
         ));
     }
     out.push_str("</ul></section>");
@@ -163,5 +204,41 @@ mod tests {
         inbox.set_unread_only(true);
         let filtered = render_notification_center_html("inbox", &inbox, 4);
         assert_eq!(filtered.matches("<li").count(), 1);
+    }
+
+    #[test]
+    fn batch8_html_presenters_strip_ansi_bidi_and_cap_rows() {
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}<script>alert(1)</script>";
+        let chart = MetricBarChartModel::new(
+            10,
+            hostile,
+            (0..80u64)
+                .map(|i| ChartBar::new(i + 1, hostile, i + 1, ToastSeverity::Pass))
+                .collect(),
+        )
+        .with_unit(hostile);
+        let chart_html = render_metric_bar_chart_html(hostile, &chart);
+        assert!(chart_html.matches("<dt ").count() <= MAX_CHART_BARS);
+
+        let mut inbox = NotificationCenterModel::new(11, hostile);
+        for i in 0..160u64 {
+            inbox.push(NotificationEntry::new(
+                i + 1,
+                ToastSeverity::Warn,
+                hostile,
+                hostile,
+                i,
+            ));
+        }
+        let inbox_html = render_notification_center_html(hostile, &inbox, 500);
+        assert!(inbox_html.matches("<li ").count() <= MAX_NOTIFICATION_ROWS);
+
+        for html in [chart_html, inbox_html] {
+            assert!(!html.contains('\x1b'));
+            assert!(!html.contains('\u{202E}'));
+            assert!(!html.contains('\u{200B}'));
+            assert!(!html.contains("<script"));
+            assert!(!html.contains("style="));
+        }
     }
 }

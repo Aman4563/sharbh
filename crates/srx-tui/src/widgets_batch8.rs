@@ -8,6 +8,47 @@ use srx_kit::{
     TimeInputModel, ToastSeverity,
 };
 
+const MAX_CHART_BARS: usize = 64;
+const MAX_NOTIFICATION_ROWS: usize = 128;
+
+fn sanitize_tui_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 fn ratio_bar_ascii(ratio_bps: u16) -> String {
     const CELLS: usize = 10;
     let filled = (usize::from(ratio_bps.min(10_000)) * CELLS) / 10_000;
@@ -39,8 +80,14 @@ pub fn render_hotkey_recorder_line(
         theme.fg
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
-        Span::styled(format!("{}{tags}", model.display_chord()), style),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
+        Span::styled(
+            format!("{}{tags}", sanitize_tui_text(&model.display_chord())),
+            style,
+        ),
     ])
 }
 
@@ -59,11 +106,14 @@ pub fn render_rating_control_line(
         theme.fg
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         Span::styled(
             format!(
                 "{} ({}/{}){ro}",
-                model.format_stars(),
+                sanitize_tui_text(&model.format_stars()),
                 model.value(),
                 model.max_stars()
             ),
@@ -88,12 +138,15 @@ pub fn render_time_input_line(model: &TimeInputModel, theme: &TuiWidgetTheme) ->
         theme.fg
     };
     Line::from(vec![
-        Span::styled(format!("{}: ", model.label()), theme.muted),
+        Span::styled(
+            format!("{}: ", sanitize_tui_text(model.label())),
+            theme.muted,
+        ),
         Span::styled(
             format!(
                 "{} [{}]{disabled_tag}",
-                model.format_display(),
-                model.active_segment().tag()
+                sanitize_tui_text(&model.format_display()),
+                sanitize_tui_text(model.active_segment().tag())
             ),
             style,
         ),
@@ -107,11 +160,12 @@ pub fn render_metric_bar_chart_lines(
     theme: &TuiWidgetTheme,
 ) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
-        format!("{}:", model.label()),
+        format!("{}:", sanitize_tui_text(model.label())),
         theme.muted,
     ))];
     let active = model.active_index();
-    for (idx, bar) in model.bars().iter().enumerate() {
+    let unit = sanitize_tui_text(model.unit());
+    for (idx, bar) in model.bars().iter().take(MAX_CHART_BARS).enumerate() {
         let ratio = model.bar_ratio_bps(bar.value);
         let style = match bar.severity {
             ToastSeverity::Pass => theme.pass,
@@ -126,12 +180,11 @@ pub fn render_metric_bar_chart_lines(
         };
         lines.push(Line::from(Span::styled(
             format!(
-                "{} {}: [{}] {}{}",
-                bar.severity_marker(),
-                bar.label,
+                "{} {}: [{}] {}{unit}",
+                sanitize_tui_text(bar.severity_marker()),
+                sanitize_tui_text(&bar.label),
                 ratio_bar_ascii(ratio),
                 bar.value,
-                model.unit()
             ),
             style,
         )));
@@ -150,7 +203,7 @@ pub fn render_notification_center_lines(
     let mut lines = vec![Line::from(Span::styled(
         format!(
             "{} (unread={}){filter_tag}",
-            model.label(),
+            sanitize_tui_text(model.label()),
             model.unread_count()
         ),
         if model.is_focused() {
@@ -159,14 +212,17 @@ pub fn render_notification_center_lines(
             theme.muted
         },
     ))];
-    for entry in model.visible_entries(max_rows) {
+    for entry in model.visible_entries(max_rows.min(MAX_NOTIFICATION_ROWS)) {
         let style = match entry.severity {
             ToastSeverity::Pass => theme.pass,
             ToastSeverity::Warn => theme.warn,
             ToastSeverity::Fail => theme.fail,
             ToastSeverity::Info => theme.fg,
         };
-        lines.push(Line::from(Span::styled(entry.format_row(), style)));
+        lines.push(Line::from(Span::styled(
+            sanitize_tui_text(&entry.format_row()),
+            style,
+        )));
     }
     lines
 }
@@ -247,5 +303,58 @@ mod tests {
         assert_eq!(filtered.len(), 2);
         assert!(filtered[0].to_string().contains("[unread]"));
         assert!(filtered[1].to_string().contains("New"));
+    }
+
+    #[test]
+    fn batch8_tui_presenters_strip_ansi_bidi_and_cap_rows() {
+        let theme = nocolor_theme();
+        let hostile = "\x1b[31m\x1b]0;t\x07\u{202E}\u{200B}Val";
+        assert_eq!(sanitize_tui_text(hostile), "Val");
+
+        let hk = HotkeyRecorderModel::new(
+            10,
+            hostile,
+            Some(KeyBinding::new(true, false, false, false, hostile)),
+        );
+        let rating = RatingControlModel::new(11, hostile, 5, 3);
+        let time = TimeInputModel::new(12, hostile, TimeValue::new(8, 0, 0));
+        let chart = MetricBarChartModel::new(
+            13,
+            hostile,
+            (0..80u64)
+                .map(|i| ChartBar::new(i + 1, hostile, i + 1, ToastSeverity::Info))
+                .collect(),
+        )
+        .with_unit(hostile);
+        let chart_lines = render_metric_bar_chart_lines(&chart, &theme);
+        assert!(chart_lines.len() <= 1 + MAX_CHART_BARS);
+
+        let mut inbox = NotificationCenterModel::new(14, hostile);
+        for i in 0..160u64 {
+            inbox.push(NotificationEntry::new(
+                i + 1,
+                ToastSeverity::Warn,
+                hostile,
+                hostile,
+                i,
+            ));
+        }
+        let inbox_lines = render_notification_center_lines(&inbox, 500, &theme);
+        assert!(inbox_lines.len() <= 1 + MAX_NOTIFICATION_ROWS);
+
+        for line in [
+            render_hotkey_recorder_line(&hk, &theme),
+            render_rating_control_line(&rating, &theme),
+            render_time_input_line(&time, &theme),
+        ]
+        .into_iter()
+        .chain(chart_lines)
+        .chain(inbox_lines)
+        {
+            let s = line.to_string();
+            assert!(!s.contains('\x1b'));
+            assert!(!s.contains('\u{202E}'));
+            assert!(!s.contains('\u{200B}'));
+        }
     }
 }

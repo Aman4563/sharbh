@@ -7,6 +7,47 @@ use srx_kit::{
     TimeInputModel, ToastSeverity,
 };
 
+const MAX_CHART_BARS: usize = 64;
+const MAX_NOTIFICATION_ROWS: usize = 128;
+
+fn sanitize_mobile_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            match chars.peek().copied() {
+                Some('[') => {
+                    let _ = chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    let _ = chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            let _ = chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            continue;
+        }
+        if srx_kit::is_unsafe_ui_char(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
 const fn severity_name(severity: ToastSeverity) -> &'static str {
     match severity {
         ToastSeverity::Pass => "pass",
@@ -37,9 +78,9 @@ impl MobileHotkeyRecorderView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            display_chord: model.display_chord(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            display_chord: sanitize_mobile_text(&model.display_chord()),
             recording: model.is_recording() && !form.is_read_only(),
             disabled: model.is_disabled() || form.is_read_only(),
             read_only: form.is_read_only(),
@@ -70,11 +111,11 @@ impl MobileRatingControlView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             value: model.value(),
             max_stars: model.max_stars(),
-            formatted_stars: model.format_stars(),
+            formatted_stars: sanitize_mobile_text(&model.format_stars()),
             disabled: model.is_disabled(),
             read_only: model.is_read_only() || form.is_read_only(),
             min_target_pt: form.min_target_pt(),
@@ -104,10 +145,10 @@ impl MobileTimeInputView {
         form: MobileSurfaceForm,
     ) -> Self {
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            display: model.format_display(),
-            active_segment: model.active_segment().tag().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            display: sanitize_mobile_text(&model.format_display()),
+            active_segment: sanitize_mobile_text(model.active_segment().tag()),
             total_seconds: model.value().total_seconds(),
             disabled: model.is_disabled() || form.is_read_only(),
             read_only: form.is_read_only(),
@@ -148,18 +189,19 @@ impl MobileMetricBarChartView {
         let bars = model
             .bars()
             .iter()
+            .take(MAX_CHART_BARS)
             .map(|bar| MobileChartBarView {
                 id: bar.id,
-                label: bar.label.clone(),
+                label: sanitize_mobile_text(&bar.label),
                 value: bar.value,
                 ratio_bps: model.bar_ratio_bps(bar.value),
                 severity: severity_name(bar.severity).to_owned(),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
-            unit: model.unit().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
+            unit: sanitize_mobile_text(model.unit()),
             max_value: model.effective_max_value(),
             bars,
             read_only: form.is_read_only(),
@@ -200,20 +242,20 @@ impl MobileNotificationCenterView {
         form: MobileSurfaceForm,
     ) -> Self {
         let entries = model
-            .visible_entries(max_rows)
+            .visible_entries(max_rows.min(MAX_NOTIFICATION_ROWS))
             .into_iter()
             .map(|entry| MobileNotificationEntryView {
                 id: entry.id,
                 severity: severity_name(entry.severity).to_owned(),
-                title: entry.title.clone(),
-                body: entry.body.clone(),
+                title: sanitize_mobile_text(&entry.title),
+                body: sanitize_mobile_text(&entry.body),
                 read: entry.read,
-                row_text: entry.format_row(),
+                row_text: sanitize_mobile_text(&entry.format_row()),
             })
             .collect();
         Self {
-            id: id.into(),
-            label: model.label().to_owned(),
+            id: sanitize_mobile_text(&id.into()),
+            label: sanitize_mobile_text(model.label()),
             unread_count: model.unread_count(),
             unread_only: model.unread_only(),
             entries,
@@ -297,5 +339,55 @@ mod tests {
                 Err(e) => panic!("serialize failed: {e}"),
             }
         }
+    }
+
+    #[test]
+    fn batch8_mobile_snapshots_strip_ansi_bidi_and_cap_rows() {
+        let phone = MobileSurfaceForm::Phone;
+        let hostile = "\x1b[31m\x1b]0;osc\x07\u{202E}\u{200B}Clean";
+        assert_eq!(sanitize_mobile_text(hostile), "Clean");
+
+        let hk = HotkeyRecorderModel::new(10, hostile, None);
+        assert_eq!(
+            MobileHotkeyRecorderView::from_model(hostile, &hk, phone).id,
+            "Clean"
+        );
+        let rating = RatingControlModel::new(11, hostile, 5, 3);
+        assert_eq!(
+            MobileRatingControlView::from_model(hostile, &rating, phone).label,
+            "Clean"
+        );
+        let time = TimeInputModel::new(12, hostile, TimeValue::new(7, 30, 0));
+        assert_eq!(
+            MobileTimeInputView::from_model(hostile, &time, phone).label,
+            "Clean"
+        );
+        let chart = MetricBarChartModel::new(
+            13,
+            hostile,
+            (0..80u64)
+                .map(|i| ChartBar::new(i + 1, hostile, i + 1, ToastSeverity::Info))
+                .collect(),
+        )
+        .with_unit(hostile);
+        let c_view = MobileMetricBarChartView::from_model(hostile, &chart, phone);
+        assert_eq!(c_view.id, "Clean");
+        assert!(c_view.bars.len() <= MAX_CHART_BARS);
+        assert_eq!(c_view.bars[0].label, "Clean");
+
+        let mut inbox = NotificationCenterModel::new(14, hostile);
+        for i in 0..160u64 {
+            inbox.push(NotificationEntry::new(
+                i + 1,
+                ToastSeverity::Warn,
+                hostile,
+                hostile,
+                i,
+            ));
+        }
+        let n_view = MobileNotificationCenterView::from_model(hostile, &inbox, 500, phone);
+        assert_eq!(n_view.id, "Clean");
+        assert!(n_view.entries.len() <= MAX_NOTIFICATION_ROWS);
+        assert_eq!(n_view.entries[0].title, "Clean");
     }
 }
