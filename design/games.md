@@ -1,324 +1,231 @@
-# Games Rationalization and Real-Engine Proof Architecture
+# Games Retirement Plan
 
 * **Author:** Sarvex ☠ Jatasra (`sarvex.jatasra@gmail.com`)
-* **Date:** 2026-12-30
+* **Date:** 2026-12-31
 * **Version:** `0.0.1`
 * **Status:** Draft
 * **Standard:** ASD-STE100 Issue 9
-* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), and [Cinema Optics Overhaul](./optics.md) (proposed `adr/0046-studios.md`)
-* **Ingested Brief:** `design/games.md` brainstorm snapshot (`6c4a55d84`)
-* **References:** [Flagship Arcade](./flagship.md) | [Arcade Design](./arcade.md) | [Cinema Optics Overhaul](./optics.md) | [Venture Strategy](./venture.md) | [Workspace Rules](../AGENTS.md)
+* **Supersedes (Proposed):** [Flagship Arcade](./flagship.md), [Arcade Design](./arcade.md), [Cinema Optics Overhaul](./optics.md), and `adr/0013-arcade.md` via proposed `adr/0046-studios.md`
+* **Ingested Brief:** [Brainstorm snapshot `6c4a55d84`](https://github.com/Tantrh/sharbh/commit/6c4a55d84)
+* **References:** [Flagship Arcade](./flagship.md) | [Arcade Design](./arcade.md) | [Cinema Optics Overhaul](./optics.md) | [Sharbh Concept](./sharbh.md) | [Venture Strategy](./venture.md) | [Workspace Rules](../AGENTS.md) | [Consolidated Review](./reviews/games/consolidated_review_report.md)
 
 ---
 
 ## Overview
 
-This design document defines how the Sharbh Trinity retires all 125 WebGL2 arcade and flagship game routes across `sharbh`, `shulni`, and `prangri`. It replaces them with three real-engine interactive studios built on the existing `*-island` seam, pure-CSS scenario drills, and zero-404 `301` redirects to each repository's `/learn/` (or `/play/`) hub.
+This document defines the retirement plan for `132` browser game routes across the `Trika` repositories: `sharbh`, `shulni`, and `prangri`.
+Each repository removes its excluded WebAssembly game crates and keeps one pure-Rust `*-island` studio route at `0 Hz` idle.
+Each repository also keeps its pure-CSS drills and core katas, and redirects retired URLs to `/learn/` or `/play/` with zero `404` responses.
 
-On `origin/main`, twelve excluded WebAssembly game crates serve 125 browser game routes:
+On `origin/main`, `12` excluded WebAssembly game crates serve `132` routes (`44` per repository):
 
-* `sharbh`: `tools/srx-flagship` (36 titles up to `GAME_ID_RAID = 36`) and `tools/srx-arcade` (6 corridor titles).
-* `shulni`: `crates/sn-flagship` (36 titles up to `GAME_ID_RAID = 36`) and `crates/sn-arcade` (6 corridor titles).
-* `prangri`: `crates/pn-flagship` (35 titles up to `GAME_ID_VIAL = 35`) and `crates/pn-arcade` (6 corridor titles).
+* **`sharbh` (`44` routes):** `tools/srx-flagship`, `tools/srx-flagship-sys` (`38` titles, `metro` through `rover`, with `lode` and `rover`), `tools/srx-arcade`, and `tools/srx-arcade-sys` (`6` titles: `cedar`, `undo`, `tokens`, `lattice`, `swarm`, `voice`).
+* **`shulni` (`44` routes, `23` katas):** `crates/sn-flagship`, `crates/sn-flagship-sys` (`38` titles, `forge` through `slagrover`), `crates/sn-arcade`, and `crates/sn-arcade-sys` (`6` titles). `learn/katas.yaml` holds `38` katas; this plan retires katas `16` through `38` (`38-crater-span-check`) and keeps katas `01` through `15`.
+* **`prangri` (`44` routes, `23` katas):** `crates/pn-flagship`, `crates/pn-flagship-sys` (`38` titles, `GAME_ID_METRO = 1` through `GAME_ID_ROVER = 38`, `/play/skyrail/` through `/play/prismrover/`), `crates/pn-arcade`, and `crates/pn-arcade-sys` (`6` titles: `/play/{capsule,tile,contrast,seam,text,input}/`). `learn/katas/` holds `38` katas; this plan retires katas `16-blink-row-clamp` through `38-twin-cannon-hit` and keeps katas `01` through `15`.
 
-Three additional pure-Rust WASM crates (`tools/srx-island`, `crates/sn-island`, and `crates/pn-island`) already run real product engines at `0 Hz` idle. This design promotes those three studios as the sole interactive proof surface in each repository.
+`Tantrh/mandrh` (`mn-flagship*` and `mn-arcade*`, fourth Vyuha repository) is out of scope for this document.
+Retire `Tantrh/mandrh` games in a separate follow-up pull request in that repository.
 
 ### Key Terms
 
 | Term | Definition |
 | :--- | :--- |
-| **Domain Proof Gate** | Review rule that rejects any interactive web route that does not execute or inspect a real crate from that repository. |
-| **Islands** | The three existing pure-Rust WASM studios (`srx-island`, `sn-island`, `pn-island`) that run real product logic at `0 Hz` idle. |
-| **Glossy BevelBox Ceiling** | Visual limit of 20 shared procedural meshes under strict zero-asset and command-buffer caps. |
-| **2-Wave Stop-Loss Cap** | Rule that stops feature work after two waves unless a new ADR proves a verified gap. |
-| **Cold Engineer Credibility Gate** | Pre-deploy visual check that asks whether unedited captures look like real tools or primitive boxes. |
-| **`Dormant0Hz`** | Idle power mode where interactive pages stop GPU animation loops when input pauses. |
+| **Domain Proof Gate** | Review rule that rejects interactive web routes without a real repository engine. |
+| **Islands** | Three pure-Rust WASM studios: `srx-island`, `sn-island`, and `pn-island`. |
+| **2-Wave Stop-Loss Cap** | Rule that halts visual work after `2` waves unless an ADR approves more work. |
+| **`Dormant0Hz`** | Idle mode where studio pages stop frame loops when user input stops. |
+| **Trika** | The three core repositories: `sharbh`, `shulni`, and `prangri`. |
+| **ADE** | Agentic Development Environment (`sharbh` core product). |
+| **`srxd`** | Core `sharbh` daemon that runs sessions and policy checks. |
+| **`pn-sbc`** | `prangri` framebuffer renderer crate. |
+| **CAS** | Content-addressed store for `shulni` compiler outputs. |
+| **CVD** | Color vision deficiency simulation matrices (Machado model). |
+| **kata** | Small standalone developer exercise under `learn/katas/`. |
+| **`gh-pages`** | Static GitHub Pages documentation build target with zero game bundles. |
 
 ---
 
 ## The Problem
 
-A skeptical systems engineer evaluates pre-GA (`VERSION = 0.0.1`) developer tools in 30 seconds. Hosting 125 retro arcade clones across a security-focused ADE (`sharbh`), a systems compiler (`shulni`), and a GUI toolkit (`prangri`) damages trust for four core reasons:
+At `VERSION = 0.0.1`, `132` arcade clones weaken trust in an ADE (`sharbh`), a systems compiler (`shulni`), and a GUI toolkit (`prangri`).
 
-* **Programmer-art ceiling:** Eighteen shader waves did not fix silhouette quality. All 36 flagship titles share 20 primitive shapes (`BevelCube`, `Orb`, `Ring`, `Rail`, `Slab`, `Turret`, `CapsuleLimb`), a 7-bit input mask, and 14 synth tones.
-* **Zero proof of the real products:** None of the game crates execute `srxd`, `srx-policy`, `srx-sn`, or `pn-sbc`. Visitors cannot test containment, compilation, or deterministic framebuffers inside a game clone.
-* **Pre-GA maintenance drag:** Over 100,000 mirrored lines of excluded game code, 100+ `WorldPack` trait methods, forced game-mechanic katas (`16`–`37` in `shulni`), and over 100 sequential `curl` deploy checks compete directly with core `v0.1.0` delivery.
-* **Buried and under-verified real demos:** The existing `*-island` studios already run real product crates at `0 Hz` idle, yet sit hidden behind game catalogs. They also lack headless browser CI checks, local zero-egress Diagnostic JSON export, and host-side `CedarPolicyEngine` parity tests for `srx-island`.
-
-Without a clean retirement and governance gate, future polish waves continue to spend effort on primitive boxes instead of proving the actual engines.
+* **No product proof:** None of the game crates call `srxd`, `srx-policy`, `srx-sn`, or `pn-sbc`.
+* **Maintenance load:** Twelve excluded crates, duplicated route tables, `46` game-mechanic katas, and over `100` sequential `curl` probes slow `v0.1.0` delivery.
+* **Security surface:** Game routes widen `'wasm-unsafe-eval'` CSP rules across `132` URLs.
 
 ---
 
-## Goals
+## Goals, Non-Goals, and Scope Cuts
 
-* **Retire all 125 game routes with zero 404s:** Remove all `*-flagship*` and `*-arcade*` game crates and routes across `sharbh`, `shulni`, and `prangri`, with `301` redirects to each repository's `/learn/` (or `/play/`) hub.
-* **Promote three real-engine studios at `0 Hz` idle:** Elevate `srx-island`, `sn-island`, and `pn-island` (including a built-in GPU layout and glyph stress mode in `prangri`) as the sole interactive proof surfaces.
-* **Preserve real educational assets:** Keep 100% of pure-CSS scenario drills (`scenarios/*.json`, `drills/*.yaml`), Shulni real compiler katas `01`–`15`, and historical docs/ADRs (`design/flagship.md`, `design/arcade.md`, `design/optics.md`, `adr/0013-arcade.md`) marked `Status: Superseded`.
-* **Close studio verification gaps:** Add host-side `srx-island` vs `CedarPolicyEngine` parity tests, headless browser smoke checks in CI (zero console errors, non-blank render), and local zero-egress Diagnostic JSON export in every retained studio.
-* **Enforce hard governance caps in `xtask`:** Cap every repository at `1` interactive WASM studio crate pair, `<= 3` interactive WASM routes, `0` lines of cross-repo copied engine code, `<= 4,000` non-test SLOC per studio crate (`-sys <= 200`), and a `2`-wave stop-loss cap.
+### Goals
 
----
+* Retire all `132` game routes, `12` excluded game crates, and `46` game-mechanic katas across `sharbh`, `shulni`, and `prangri`.
+* Keep one `*-island` studio route per repository (`/learn/studio/` in `sharbh` and `shulni`; `/play/studio/` in `prangri`) at `0 Hz` idle.
+* Keep `tools/srx-site/scenarios/*.json` pure-CSS drills, `shulni` katas `01`–`15`, `prangri` katas `01`–`15`, and historical docs marked `Superseded`.
+* Restore `script-src 'none'; connect-src 'none'` on retired routes and keep current studio WASM and `boot.js` byte caps unchanged.
 
-## Non-Goals
+### Non-Goals
 
-* Do not rebuild 1 to 3 higher-asset 3D arcade games or add glTF, KTX2, or binary audio asset pipelines.
-* Do not execute Wave 19+ shader, mesh, or polish work on `*-flagship` or `*-arcade` crates.
-* Do not delete pure-CSS scenario drills, Shulni compiler katas `01`–`15`, or historical design documents and ADRs.
-* Do not introduce external analytics, crash-reporting endpoints, or telemetry egress (`connect-src 'self'` remains mandatory).
+* Do not add Wave `19`+ shader, mesh, or polish changes to `*-flagship*` or `*-arcade*`.
+* Do not add glTF, KTX2, binary audio, external analytics, or telemetry egress.
+* Do not claim that `tools/srx-island` executes `srx-policy` directly; it is a standalone zero-dependency crate (`#![forbid(unsafe_code)]`) with a subset mirror of `baseline.cedar`.
 
----
+### Dropped and Deferred Items
 
-## Open Questions
-
-* **Q1 (`pn-island` GPU stress payload cap):** Does the built-in GPU layout and glyph stress mode inside `pn-island` fit within `256 KiB` gzip WASM, or does `prangri` need a `512 KiB` studio cap in proposed `adr/0046-studios.md`?
-* **Q2 (`BuildManifest` schema deprecation window):** Should `arcade_*` and `flagship_*` JSON fields stay zeroed for one release tag or be deleted in Phase 2?
-* **Q3 (Headless browser CI runner):** Which deterministic headless browser check best fits Linux CI runners (`srx-verify` CDP harness or a Playwright smoke step in `website.yml`)?
+* **Dropped from this document:** Cross-repo `9`-field Diagnostic JSON schema, WebGL2 context-loss state machine, `Q1` (`256/512 KiB` WASM cap hike), `boot.js` `6,144 B` cap hike, `Q2` zeroed `BuildManifest` keys, `<= 3` WASM route cap change, and an extra deploy-cycle crate hold.
+* **Deferred to separate PRs or ADRs:** `srx-island` presets, host parity test (`crates/srx-policy/tests/island_parity.rs`), `PRESETS[raw]` fix in `tools/srx-island/src/boot.rs`, `sn-island` presets and stack summary, `pn-island` GPU stress mode, `shulni` kata tombstones, `design/venture.md` and `design/portal.md` cleanup, `Tantrh/mandrh` retirement, and headless browser CI (`Q3`, `cdp.rs` under `ADR-0026`/`ADR-0028`).
 
 ---
 
-## Critical User Journeys (CUJs)
+## Critical User Journeys
 
-### CUJ 1: Systems Engineer Evaluates Containment on `sharbh.dev`
-
-* **Given:** A first-time visitor opens `https://sharbh.dev/learn/` on a desktop or mobile browser.
-* **When:** The visitor opens `/learn/studio/` (`srx-island`), triggers a preset policy violation (such as SSH key access or hostile repo config), and toggles an `OrgMdmV2` clamp.
-* **Then:** The pure-Rust WASM studio returns the exact `baseline.cedar` verdict (verified identical to `CedarPolicyEngine` in host tests), updates the receipt view in under `100 ms`, stays at `0 Hz` idle after interaction, and shows zero arcade game cards.
-
-### CUJ 2: Compiler Engineer Verifies Live `.sn` to Strict ISO C11 on `shulni.dev`
-
-* **Given:** A compiler engineer opens `https://shulni.dev/learn/` and navigates to `/learn/studio/` (`sn-island`).
-* **When:** The visitor edits a `.sn` snippet or selects one preset (`Effect Leak`, `Arena Escape`, or `Strict C11`) and triggers compile.
-* **Then:** The real `srx-sn` WASM compiler emits strict ISO C11 (`.c`), ABI headers (`.h`), `edit-CAS` YAML, and exact diagnostics in-browser with zero server round-trip, zero game-mechanic katas (`16`–`37`), and intact compiler katas `01`–`15`.
-
-### CUJ 3: UI Engineer Tests Framebuffer and GPU Layout Stress on `prangri.dev`
-
-* **Given:** A graphics or UI engineer opens `https://prangri.dev/play/` and enters `/play/studio/` (`pn-island`).
-* **When:** The visitor switches `C8-PLTE` vs `RGB565`, toggles CVD-safe pixel-diff heatmap, and runs the built-in GPU layout and glyph stress mode.
-* **Then:** The real `pn-sbc` renderer draws valid output with live quantized contrast checks, displays a local Diagnostic JSON copy action on any GPU error or degraded mode, and drops back to `0 Hz` idle when input stops.
-
-### CUJ 4: Returning Visitor Opens a Bookmarked Legacy Game URL
-
-* **Given:** A visitor or crawler requests a retired URL such as `/learn/play/metro/`, `/learn/play/cedar/`, `/learn/slagslide/`, or `/play/capsule/`.
-* **When:** Cloudflare Pages serves the request.
-* **Then:** The edge returns HTTP `301` with a `Location` header pointing to that repository's `/learn/` (or `/play/`) hub, where the studio and pure-CSS drills appear clearly, with `0` HTTP `404` responses and `script-src 'none'` on non-WASM routes.
+* **CUJ 1 (`sharbh.dev` studio):** A visitor opens `/learn/studio/`, evaluates a policy input in `srx-island` (subset mirror of `baseline.cedar`), and reads the deterministic decision at `0 Hz` idle.
+* **CUJ 2 (`shulni.dev` studio):** A visitor opens `/learn/studio/`, compiles `.sn` code in `sn-island`, and inspects strict ISO C11 (`.c`), headers (`.h`), and CAS YAML output.
+* **CUJ 3 (`prangri.dev` studio):** A visitor opens `/play/studio/`, inspects `pn-sbc` framebuffer output and Machado CVD transforms, and stays at `0 Hz` idle when input stops.
+* **CUJ 4 (Retired URL):** A visitor opens `/learn/play/metro/`, `/games/vault/`, or `/play/prismrover/`. The edge returns a `1`-hop redirect (`302` in Phase `0`, `301` in Phase `1`) to `/learn/` or `/play/` with `script-src 'none'; connect-src 'none'`.
 
 ---
 
-## Technical Plan (Architecture)
-
-Each Trinity repository drops all game-engine crates and keeps one decoupled, pure-Rust WASM studio backed by its own workspace logic. Zero engine source files are mirrored across repositories.
+## Technical Architecture
 
 ```mermaid
 flowchart LR
-    Edge["Cloudflare Pages Edge"] --> Redir["301 Redirect Table"]
-    Redir --> SLearn["sharbh.dev/learn/ (Pure HTML)"]
-    Redir --> NLearn["shulni.dev/learn/ (Pure HTML)"]
-    Redir --> PPlay["prangri.dev/play/ (Pure HTML)"]
+    Visitor["Visitor Request"] --> Hub["Hub: /learn/ or /play/"]
+    Visitor --> Old["Retired Game URL (132 routes)"]
+    Old -->|"302 Phase 0 / 301 Phase 1 (1 hop)"| Hub
 
-    SLearn --> SStudio["/learn/studio/ (srx-island WASM)"]
-    NLearn --> NStudio["/learn/studio/ (sn-island WASM)"]
-    PPlay --> PStudio["/play/studio/ (pn-island WASM)"]
+    Hub --> Drills["Pure-CSS Drills and Katas 01-15"]
+    Hub --> SStudio["sharbh /learn/studio/ (srx-island)"]
+    Hub --> NStudio["shulni /learn/studio/ (sn-island)"]
+    Hub --> PStudio["prangri /play/studio/ (pn-island)"]
 
-    SStudio --> SCore["srx-policy Parity Test"]
-    NStudio --> NCore["srx-sn Compiler (ISO C11)"]
-    PStudio --> PCore["pn-sbc + Layout/Glyph Stress"]
+    SStudio -.->|"Offline parity PR (deferred)"| Policy["crates/srx-policy"]
+    NStudio --> SNCore["srx-sn (ISO C11)"]
+    PStudio --> PNCore["pn-sbc (Framebuffer)"]
 ```
 
-### 1. Per-Repository Studio Boundaries
+### Redirect Rules and Retained Drills
 
-* **`sharbh` (`tools/srx-island`):** Keeps `#![forbid(unsafe_code)]` and zero Cargo dependencies. Reuses existing exports (`evaluate`, `evaluate_with_org`, `optical_encode`, `optical_decode`, `evaluate_vault`). Adds curated one-click containment scenarios and a host-side parity test that compares `srx-island` verdicts against `CedarPolicyEngine`. Keeps pure-CSS drills (`scenarios/*.json`), `/contain/`, `/contain/replay/`, and `/showcase/` unchanged.
-* **`shulni` (`crates/sn-island`):** Keeps the live in-browser `srx-sn` WASM compiler emitting strict ISO C11 (`.c`), ABI headers (`.h`), `edit-CAS` YAML, and mechanical fix plans. Adds curated preset tabs (`Effect Leak`, `Arena Escape`, `Strict C11`) and a compact stack-frame byte summary without inline DOM styles. Keeps compiler katas `01`–`15` intact.
-* **`prangri` (`crates/pn-island`):** Keeps the live `pn-sbc` framebuffer renderer across themes, `C8-PLTE` vs `RGB565`, CVD-safe pixel-diff heatmaps, and quantized contrast checks. Adds a toggleable GPU layout and glyph stress mode inside the same crate and stops GPU work immediately (`Dormant0Hz`) when input pauses.
+* **Phase `0` soak:** Emit temporary HTTP `302` (`Cache-Control: no-store` or `max-age=300` where supported) so a revert restores game URLs without browser `301` cache lock-in.
+* **Phase `1` promotion:** Promote all redirects to permanent HTTP `301` after link and verifier cleanup passes.
+* **Strict `1`-hop redirects:**
+  * **`sharbh`:** Repoint `/games` and `/games/*` directly to `/learn/` (not `/learn/play/:splat`). Redirect all `44` retired `/learn/play/<slug>/*` routes directly to `/learn/`. Keep pure-CSS drills from `tools/srx-site/scenarios/*.json` (`cedar`, `editor`, `lattice`, `outliner`, `swarm`, `tokens`, `undo`, `voice`) and `/learn/studio/` unshadowed.
+  * **`shulni`:** Repoint all `12` `/play/*` aliases directly to `/learn/` (not `/learn/<slug>/`). Redirect all `44` retired game routes directly to `/learn/`.
+  * **`prangri`:** Redirect all `44` retired routes (`/play/{capsule,tile,contrast,seam,text,input}/*` and `/play/skyrail/` through `/play/prismrover/`) directly to `/play/`. Keep `/play/studio/*` live.
 
-### 2. Zero-Egress Diagnostics and Context-Loss Handling
+### CSP Matrix and Preserved Hard Caps
 
-All three studios stay strictly under `connect-src 'self'` with zero outbound telemetry. To prevent opaque failures during triage, each studio exposes a local **Copy Diagnostic JSON** action (visible on error or behind one toggle) with explicit clipboard confirmation:
-
-```text
-{
-  "build_sha": "<git-short-sha>",
-  "wasm_sha256_prefix": "<12-hex>",
-  "studio_id": "srx-island | sn-island | pn-island",
-  "schema_version": 1,
-  "gpu_caps": { "backend": "canvas2d | webgl2", "max_texture_size": 0, "color_buffer_float": false },
-  "degraded_flags": ["rgbm_fallback", "dpr_cap"],
-  "last_error_code": "none | compile_err | overflow | context_lost",
-  "log_excerpt": "<truncated <= 512 bytes, zero PII>",
-  "frame_ms": { "p50": 0.0, "p90": 0.0, "p99": 0.0 }
-}
-```
-
-Any WebGL2 path in `pn-island` treats GPU context loss as an explicit state machine (`Ready -> Lost -> Rebuilding -> Ready`). Restore rebuilds GPU resources without silent blank frames or silent resets of user controls.
-
-### 3. Declarative Routing, CSP Airlock, and Redirects
-
-Each `*-site` crate replaces hardcoded per-game route lists and duplicated CSP blocks with one declarative studio and redirect table driving HTML output, `_headers`, `_redirects`, `sitemap.xml`, `llms.txt`, and `verify.rs`:
-
-* **CSP tightening:** Remove `'wasm-unsafe-eval'` from `/learn/play/:game/*` and every retired game path. Restore `script-src 'none'` on all hubs and legacy paths. Permit `'wasm-unsafe-eval'` strictly on `/learn/studio/*` (`sharbh`, `shulni`) and `/play/studio/*` (`prangri`).
-* **Single-hop `301` redirects:** Emit zero HTML files for retired slugs so `check_no_redirect_shadowing` passes cleanly:
-  * `sharbh.dev`: `/games`, `/games/*`, and all retired `/learn/play/<slug>/*` map to `/learn/ 301` (one hop, no chain).
-  * `shulni.dev`: all retired `/learn/<slug>/*` flagship and arcade routes map to `/learn/ 301`.
-  * `prangri.dev`: all retired `/play/<slug>/*` flagship and arcade routes map to `/play/ 301`.
-* **Manifest hygiene:** Keep `build-manifest.json` deterministic and remove duplicate cache-control entries for `/assets/flagship/*` and `/assets/arcade/*` once assets are removed.
-
-### 4. Uniform `xtask` Governance and CI Checks
-
-Replace `flagship.rs` and `arcade.rs` subcommands (and cross-repo `flagship sync`) with one shared studio check contract enforced in `srx-xtask`, `sn-xtask`, and `pn-xtask`:
-
-| Control | Enforced Value | Checked By |
+| Surface | CSP Policy | Enforced Studio Caps |
 | :--- | :--- | :--- |
-| Interactive WASM crate pairs | `1` per repo (`*-island` + `*-island-sys`) | `xtask validate` |
-| Interactive WASM routes | `<= 3` per repo (`<= 9` across Trinity) | `*-site verify` |
-| Cross-repo copied engine code | `0` lines | `xtask validate` (rejects `*-flagship*` and `*-arcade*`) |
-| Studio crate size | `<= 4,000` non-test SLOC (`-sys <= 200`) | `xtask` studio check |
-| `boot.js` gzip cap | `<= 4,096 B` (`<= 6,144 B` if diagnostics add UI) | `*-site verify` |
-| CI post-deploy probes | `<= 3` WASM route probes per repo + `301` spot-check | `website.yml` |
-| Stop-loss rule | `2` waves maximum; Domain Proof Gate | ADR review before Wave 3+ |
+| Default pages and retired routes | `default-src 'none'; script-src 'none'; connect-src 'none'` | `0` JS, `0` WASM |
+| `sharbh` `/learn/studio/*` | `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'` | `122,880 B` gz WASM, `4,096 B` gz `boot.js`, `1 .js` + `1 .wasm` |
+| `shulni` `/learn/studio/*` | `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'` | `307,200 B` gz WASM, `4,096 B` gz `boot.js`, `1 .js` + `1 .wasm` |
+| `prangri` `/play/studio/*` | `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'none'` | `122,880 B` gz WASM, `4,096 B` gz `boot.js`, `1 .js` + `1 .wasm` |
+| `sharbh` `/contain/replay/*` | `script-src 'self'; img-src 'self' blob:; connect-src 'none'; worker-src 'none'` | Retained trace replay carve-out |
 
-### 5. Three-Phase Migration and Rollback Sequence
+### `BuildManifest` Schema Update
 
-1. **Phase 0 (De-index and Redirect):** Stop emitting HTML for all 125 game routes, add single-hop `301` rules to `_redirects`, strip game CSP blocks, update `sitemap.xml` / `llms.txt` / `PERSONA_TRACKS`, and flip `website.yml` probes to assert HTTP `301` plus `Location`. Rollback takes under two minutes via Cloudflare Pages or `git revert` because game crates remain on disk.
-2. **Phase 1 (Shulni Kata Quarantine):** Remove game-mechanic katas `16`–`37` from `shulni/learn/katas.yaml` and `shulni/learn/katas/16-*..37-*`. Keep compiler katas `01`–`15` green under `cargo xtask learn check --all` without modifying `learn_core.rs` SHA-256 parity.
-3. **Phase 2 (Crate Removal and Studio Hardening):** After one clean deploy cycle, delete all 12 game crates (`*-flagship*`, `*-arcade*`), remove them from `[workspace].exclude`, `UNSAFE_DENY_ALLOWLIST`, and `ALLOWED_UNSAFE_LEAF_CRATES`, mark `design/flagship.md`, `design/arcade.md`, `design/optics.md`, and `adr/0013-arcade.md` as `Status: Superseded`, and land `srx-island` parity tests, Diagnostic JSON export, and headless CI smoke checks.
+Remove `arcade_*`, `flagship_*`, and `non_arcade_*` fields from `tools/srx-site/src/manifest.rs` in Phase `1`.
+Increase `schema_version` from `2` to `3` in the same commit.
 
-### 6. Unresolved Architectural Trade-Offs (Decisions Required Before Finalization)
+---
 
-* **Q1 — `pn-island` WASM gzip cap:**
-  * *Option A (`256 KiB` uniform cap):* Keeps all three studios small and fast on mobile. Fails if software+GPU stress mode and font tables exceed `256 KiB` gz.
-  * *Option B (`512 KiB` `prangri`-only cap in `adr/0046-studios.md`):* Gives `pn-island` headroom for GPU layout/glyph stress shaders. Fails consistency if future studios request similar creep.
-* **Q2 — `BuildManifest` legacy fields (`arcade_*`, `flagship_*`):**
-  * *Option A (Zeroed for one release cycle):* Preserves external scripts parsing `build-manifest.json`. Adds one cycle of dead JSON fields.
-  * *Option B (Delete immediately in Phase 2):* Clean schema right away. Breaks any external consumer expecting those keys.
-* **Q3 — Headless browser CI smoke runner:**
-  * *Option A (Pure-Rust `srx-verify` CDP harness):* Matches repository pure-Rust tooling rules. Fails if runner images lack compatible Chrome/Chromium binary versions.
-  * *Option B (Playwright step isolated in `website.yml`):* Mature cross-browser screenshot and console-error checks. Adds Node/Playwright runtime dependency to CI only.
+## Risks and Mitigations
+
+| Risk | Mitigation |
+| :--- | :--- |
+| Permanent `301` cache blocks fast rollback | Emit `302` during Phase `0` soak; promote to `301` in Phase `1`. |
+| Prefix redirect shadows retained drills or studio | List explicit retired slugs and check live routes in `verify.rs`. |
+| Verifier or `gh-pages` build breaks on deleted modules | Update `verify.rs`, `routes.rs`, `theme.rs`, and `build_gh_pages` together in Phase `1`. |
+| `srx-island` mirror drifts from `baseline.cedar` | Label it as a subset mirror now; add `crates/srx-policy/tests/island_parity.rs` in a separate PR. |
+| Cross-repo drift across `Trika` | Execute Phases `0`, `1`, and `2` in independent per-repo PRs with CI gates. |
+
+*Strategic framework waiver:* This document retires obsolete browser games instead of a new product launch. It waives `AGENTS.md` §3 six strategic frameworks and links to [Sharbh Concept](./sharbh.md) and [Venture Strategy](./venture.md).
 
 ---
 
 ## Alternatives Considered
 
-These alternatives were evaluated during the `/egm-brainstorm` review (`6c4a55d84`) and rejected in favor of retiring all game crates and elevating the three real-engine `*-island` studios.
-
-### Alternative A: Keep and Polish All 107 Flagship Games (Wave 19+)
-
-* **Pros:** Preserves existing game code, routes, and smoke tests without redirect work or kata cleanup.
-* **Cons:** Hits the hard 20-primitive silhouette ceiling (`MESH_COUNT = 20`, `< 450,000 B` upload budget), keeps over 100,000 duplicated lines across three repositories, maintains a 100+ method `WorldPack` god-trait and brittle `gid` bitmask input chains, and leaves zero core product code exercised in the browser.
-* **Reason for Rejection:** Rejected by author: additional shader waves cannot fix primitive geometry or prove `srxd`, `srx-policy`, `srx-sn`, or `pn-sbc` while core products stay at `VERSION = 0.0.1`.
-
-### Alternative B: Cut Down to 1–3 Existing Primitive Flagship Games
-
-* **Pros:** Drops most route sprawl and reduces `website.yml` `curl` probes while keeping a small showcase subset.
-* **Cons:** Retains roughly 90% of the operational tax (`wasm32` build jobs, `*-flagship-sys` unsafe FFI allowlists, CSP `'wasm-unsafe-eval'` airlocks, `flagship.rs` budget checks, and cross-repo drift) to serve games that still look like programmer art and test zero core engine invariants.
-* **Reason for Rejection:** Rejected by author: keeps the full engine maintenance burden without solving either visual credibility or domain authenticity.
-
-### Alternative C: Rebuild 1–3 Asset-Backed 3D Games (glTF, KTX2, WebGPU)
-
-* **Pros:** Lifts the 20-primitive visual ceiling so a small number of games can achieve authored 3D silhouettes, animations, and audio.
-* **Cons:** Breaks static-site transfer caps (`512 KiB` gz WASM, `12 MiB` / `32 MiB` site caps) and zero-binary-media rules, introduces an external asset/CDN pipeline and third-party license audits, and requires months of 3D art production during pre-GA (`0.0.1`) while still proving zero ADE or compiler capability.
-* **Reason for Rejection:** Rejected by author: diverts pre-GA engineering into a game-art pipeline that competes with core runtime milestones and invites comparisons against dedicated game studios.
-
-### Alternative D: Retire `*-flagship` Only and Keep Stage-8 `*-arcade` Corridor Shooters
-
-* **Pros:** Deletes the largest crate (`*-flagship`) while keeping 6 shorter themed games per repository wired to `PERSONA_TRACKS`.
-* **Cons:** `*-arcade` ships reskinned 3-lane WebGL2 shooters over 8 primitive meshes with zero link to `srx-policy`, `srx-sn`, or `pn-sbc` (even carrying bug-fix drift across the three copies). Keeping it forces each site to carry a second excluded WASM engine stack alongside `*-island`, while pure-CSS drills (`scenarios/*.json`, `drills/*.yaml`) already cover the interactive concept quiz track at `0 B` JS.
-* **Reason for Rejection:** Rejected by author: retains duplicate WebGL2 shooter bloat and credibility drag when pure-CSS drills and `*-island` studios already serve both learning and proof roles.
-
----
-
-## Non-Functional Requirements
-
-* **Security & Privacy:** Retain `script-src 'none'` on all documentation pages, hubs, and retired paths. Scope `'wasm-unsafe-eval'` strictly to `/learn/studio/*` (`sharbh`, `shulni`) and `/play/studio/*` (`prangri`), keep `connect-src 'self'` and `worker-src 'none'`, keep SHA-256 SRI pins on every WASM/JS file, and emit zero PII in local Diagnostic JSON exports.
-* **Performance & Latency:** Return interactive studio feedback in under `100 ms` per action, keep `boot.js` within `<= 4,096 B`–`6,144 B` gzip, and drop CPU/GPU loops immediately to `0 Hz` idle (`Dormant0Hz`) when input pauses.
-* **Rollout & Rollback:** Execute Phase 0 (de-index + `301` redirects + flipped `website.yml` checks) before deleting any crate so Cloudflare Pages rollback or `git revert` restores prior behavior in under two minutes with zero HTTP `404` responses.
+* **Continue WebGL2 polish (Wave `19`+):** Keeps game routes, but keeps `12` excluded crates and proves zero core engine behavior. Rejected.
+* **Keep `*-arcade` and retire only `*-flagship`:** Shrinks code size, but keeps duplicate WebGL2 stacks next to `*-island` and pure-CSS drills. Rejected.
+* **Rebuild `1`–`3` asset-backed 3D games:** Improves silhouettes, but breaks static-site byte caps and zero-binary-media rules. Rejected.
 
 ---
 
 ## Detailed Implementation Plan
 
-### Target Files to Create, Modify, or Delete
+### Phase 0: De-Index and `302` Redirect Soak (All `3` Repos)
 
-#### A. `Tantrh/sharbh` (Phase 0 De-index, Phase 2 Removal & Studio Hardening)
+1. Create `adr/0046-studios.md` (`Status: Proposed`). Run `cargo xtask docs sync` to update `adr/README.md`.
+2. Add `1`-hop HTTP `302` redirects for all `132` game routes, `/games*` (`sharbh`), and `12` `/play/*` aliases (`shulni`).
+3. Remove inbound `<a href>` links to redirect sources across nav, home, hubs, `PERSONA_TRACKS`, `build_llms_txt` (all `38` flagship routes), `render_home_micro_playground`, `"Cookbook: Verify Docs, Citations, and Flagship Budgets"`, `"Launch 6 Arcade Labs"`, and `render_games_arcade` sibling links (`shulni.dev`, `prangri.dev`, `mandrh.dev`).
+4. Keep CLI flags and game crates compilable during Phase `0`. Rollback is one `git revert`.
 
-1. **`adr/0046-studios.md` (Create)**
-   * **Type / Scope:** Architecture Decision Record.
-   * **Proposed Changes:** Record the accepted retirement of `*-flagship*` and `*-arcade*` across the Trinity, the `xtask` governance caps, the `pn-island` cap decision (`Q1`), the `BuildManifest` deprecation window (`Q2`), and the headless CI runner decision (`Q3`).
-2. **`adr/0013-arcade.md`, `design/arcade.md`, `design/flagship.md`, `design/optics.md` (Modify)**
-   * **Type / Scope:** Superseded governance and design records.
-   * **Proposed Changes:** Change header `Status:` to `Superseded` and add a top pointer to `./games.md` and `../adr/0046-studios.md`. Keep files on disk so ADR numbering and `verify_corpus_propagation` remain valid.
-3. **`design/README.md` and `adr/README.md` (Modify)**
-   * **Type / Scope:** Documentation indexes.
-   * **Proposed Changes:** Update the `games.md`, `arcade.md`, `flagship.md`, and `optics.md` descriptions in `design/README.md`, and register `adr/0046-studios.md` in `adr/README.md`.
-4. **`tools/srx-site/src/routes.rs` (Modify)**
-   * **Type / Scope:** Route table, redirects, CSP headers, and `llms.txt`.
-   * **Proposed Changes:** Remove `WEBSITE_HEADERS_PLAY_GAME_BLOCK` (`'wasm-unsafe-eval'` on `/learn/play/:game/*`), remove flagship/arcade route emitters and script-tag injection, replace `/games` and `/learn/play/<slug>/*` entries in `WEBSITE_REDIRECTS` with single-hop `301` rules to `/learn/`, and remove `/learn/play/metro/` and `/learn/play/vault/` from `build_llms_txt`.
-5. **`tools/srx-site/src/learn.rs` and `tools/srx-site/src/theme.rs` (Modify)**
-   * **Type / Scope:** Hub rendering, persona tracks, and CSS staging.
-   * **Proposed Changes:** Promote `/learn/studio/` (`srx-island`) and pure-CSS drills (`scenarios/*.json`) on `/learn/`; re-point `PERSONA_TRACKS` from WebGL2 game slugs to studio presets and pure-CSS drills; remove `render_flagship_page`, `render_games_arcade`, `FLAGSHIP_CSS`, and `stage_flagship_assets`.
-6. **`tools/srx-site/src/lib.rs`, `tools/srx-site/src/manifest.rs`, and `tools/srx-site/src/verify.rs` (Modify)**
-   * **Type / Scope:** Site builder CLI, manifest schema, and static verification gates.
-   * **Proposed Changes:** Drop `--flagship-dir` and `--arcade-dir` flags after Phase 2; apply the `Q2` decision to `arcade_*`/`flagship_*` `BuildManifest` fields; remove `ARCADE_*` and `FLAGSHIP_*` size-cap assertions from `verify.rs`; add the `<= 3` interactive WASM route cap and studio `boot.js` cap checks.
-7. **`tools/srx-island/src/lib.rs`, `tools/srx-island/src/boot.rs`, and `tools/srx-island/tests/policy_parity.rs` (Modify / Create)**
-   * **Type / Scope:** Real-engine studio hardening and host-side parity verification.
-   * **Proposed Changes:** Add preset containment scenarios (SSH key access, hostile repo config, tainted MCP prompt) in `srx-island`, add the local zero-egress **Copy Diagnostic JSON** control with clipboard confirmation in `boot.rs`, and add `tests/policy_parity.rs` asserting `srx-island` verdicts match `CedarPolicyEngine` identically.
-8. **`Cargo.toml`, `tools/srx-xtask/src/main.rs`, `tools/srx-xtask/src/island.rs`, `tools/srx-xtask/src/tdd.rs`, and `crates/srx-verify/src/bench.rs` (Modify)**
-   * **Type / Scope:** Workspace exclusion list, `xtask` CLI, and unsafe crate allowlists.
-   * **Proposed Changes:** Remove `tools/srx-arcade*` and `tools/srx-flagship*` from `Cargo.toml` `exclude`, remove `arcade` and `flagship` dispatch arms from `tools/srx-xtask/src/main.rs`, extend `island.rs` with the uniform studio SLOC/route cap check, and remove `srx-arcade-sys` / `srx-flagship-sys` from `tdd.rs` and `crates/srx-verify/src/bench.rs`.
-9. **`tools/srx-xtask/src/arcade.rs`, `tools/srx-xtask/src/flagship.rs`, `tools/srx-arcade/`, `tools/srx-arcade-sys/`, `tools/srx-flagship/`, and `tools/srx-flagship-sys/` (Delete in Phase 2)**
-   * **Type / Scope:** Retired game crates and build/sync automation.
-   * **Proposed Changes:** Delete after Phase 0 completes one clean deploy cycle.
-10. **`.github/workflows/website.yml`, `.github/workflows/ci.yml`, `.github/workflows/docs.yml`, and `.github/workflows/pages.yml` (Modify)**
-    * **Type / Scope:** Build, deploy, and post-deploy verification workflows.
-    * **Proposed Changes:** In Phase 0, flip retired game route probes to assert HTTP `301` plus `Location: /learn/`. In Phase 2, delete `arcade`/`flagship` build and check jobs, and add the headless browser smoke check chosen in `Q3` against `/learn/studio/`.
+### Phase 1: Site, Verifier, Kata, and Workflow Cleanup plus `302` to `301` Promotion
 
-#### B. `Tantrh/shulni` (Phase 0 De-index, Phase 1 Kata Quarantine, Phase 2 Removal)
+#### Section A: `Tantrh/sharbh`
 
-1. **`crates/sn-site/src/routes.rs`, `crates/sn-site/src/verify.rs`, `crates/sn-site/src/lib.rs`, and `crates/sn-site/src/manifest.rs` (Modify)**
-   * **Type / Scope:** Route table, redirects, CSP headers, and verifier.
-   * **Proposed Changes:** Stop emitting all 42 game routes (`sn-flagship` + `sn-arcade`), strip duplicate game CSP header blocks, remove dead cross-site quartet links, add single-hop `301` rules to `/learn/` in `_redirects`, and replace `FLAGSHIP_ROUTES`/`ARCADE_ROUTES` assertions with the studio route cap check.
-2. **`crates/sn-site/tests/integration.rs` (Modify)**
-   * **Type / Scope:** Site integration tests.
-   * **Proposed Changes:** Replace game-route SRI/HTML assertions with `301` redirect assertions, `/learn/studio/` SRI checks, and `01-effect-leak` kata coverage.
-3. **`learn/katas.yaml` and `learn/katas/16-*` through `learn/katas/37-*` (Modify / Delete in Phase 1)**
-   * **Type / Scope:** Developer kata catalog.
-   * **Proposed Changes:** Retire the 22 arcade-mechanic katas (`16`–`37`) while keeping compiler katas `01`–`15` untouched and preserving `crates/sn-xtask/src/learn_core.rs` SHA-256 parity. Record removal in `CHANGELOG.md` and `learn/README.md`.
-4. **`crates/sn-island/src/lib.rs` and `crates/sn-island/src/boot.rs` (Modify)**
-   * **Type / Scope:** Real-engine `.sn` to strict ISO C11 studio hardening.
-   * **Proposed Changes:** Add curated preset tabs (`Effect Leak`, `Arena Escape`, `Strict C11`), compact stack-frame byte summary output, and local zero-egress **Copy Diagnostic JSON** export with clipboard confirmation.
-5. **`Cargo.toml`, `crates/sn-xtask/src/studio_wasm.rs`, and `crates/sn-xtask/src/gates.rs` (Modify)**
-   * **Type / Scope:** Workspace exclusion list and `xtask` governance checks.
-   * **Proposed Changes:** Remove `crates/sn-arcade*` and `crates/sn-flagship*` from `Cargo.toml` `exclude` in Phase 2, and enforce uniform studio SLOC, route, and `0`-game-crate checks inside `sn-xtask`.
-6. **`crates/sn-arcade/`, `crates/sn-arcade-sys/`, `crates/sn-flagship/`, and `crates/sn-flagship-sys/` (Delete in Phase 2)**
-   * **Type / Scope:** Retired game crates.
-   * **Proposed Changes:** Delete after Phase 0 completes one clean deploy cycle.
-7. **`.github/workflows/website.yml`, `.github/workflows/ci.yml`, `.github/workflows/docs.yml`, and `.github/workflows/pages.yml` (Modify)**
-   * **Type / Scope:** CI and deploy workflows.
-   * **Proposed Changes:** Replace 42 HTTP `200`/CSP game probes with `301` redirect assertions in Phase 0; remove `sn-arcade*`/`sn-flagship*` `fmt`, `clippy`, `test`, and `wasm32` build jobs in Phase 2; add the `Q3` headless smoke check against `/learn/studio/`.
+* `tools/srx-site/src/cli.rs`: Remove `--flagship-dir` and `--arcade-dir` flags and fields.
+* `tools/srx-site/src/routes.rs`: Remove `arcade_game_id`, `flagship_game_id`, `render_games_arcade`, `WEBSITE_HEADERS_PLAY_GAME_BLOCK`, `/assets/{flagship/*,arcade.*,flagship.*}` from `WEBSITE_HEADERS_BASE`, and the `build_gh_pages` call to `render_games_arcade`. Update `UrlResolver`, `render_website_headers`, and `build_llms_txt`. Promote `WEBSITE_REDIRECTS` to `301`. Keep `/contain/replay/*` and `/learn/studio/*`.
+* `tools/srx-site/src/theme.rs` and assets: Remove `ARCADE_CSS`, `ArcadeIntegrity`, and `FlagshipAssets`; update `write_theme_and_assets`; delete `tools/srx-site/assets/arcade.css` and `tools/srx-site/assets/flagship.css`.
+* `tools/srx-site/src/manifest.rs`: Delete `arcade_*`, `flagship_*`, and `non_arcade_*`; set `schema_version` to `3`.
+* `tools/srx-site/src/verify.rs`: Update `verify_website_headers_all`, `is_arcade_route`, `verify_arcade_script_tag`, `verify_flagship_script_tag`, `WalkAcc`, `verify_site_all`, `verify_corpus_propagation`, `check_redirect_source_links`, and `website_headers_mark_hashed_css_stems_immutable`.
+* `tools/srx-site/src/learn.rs`: Update `PERSONA_TRACKS` to target `/learn/studio/` and pure-CSS drills.
+* Workflows: Update `.github/workflows/ci.yml` (`srx-arcade*`), `.github/workflows/docs.yml` (`srx-arcade*` and `srx-flagship*`), and `.github/workflows/website.yml` (`38` flagship and `6` arcade jobs). Leave `.github/workflows/pages.yml` unchanged (zero game references).
 
-#### C. `Tantrh/prangri` (Phase 0 De-index & Phase 2 Removal & Studio Upgrade)
+#### Section B: `Tantrh/shulni`
 
-1. **`crates/pn-site/src/prangri/routes.rs`, `crates/pn-site/src/core/verify.rs`, `crates/pn-site/src/core/edge.rs`, and `crates/pn-site/src/lib.rs` (Modify)**
-   * **Type / Scope:** Route table, redirects, CSP headers, and verifier.
-   * **Proposed Changes:** Stop emitting all 41 game routes (`35` `pn-flagship` + `6` `pn-arcade`), remove game CSP blocks, add single-hop `301` rules to `/play/` in `_redirects`, and enforce the `<= 3` interactive WASM route cap.
-2. **`crates/pn-island/src/lib.rs`, `crates/pn-island/src/paint.rs`, and `crates/pn-island/src/boot.rs` (Modify)**
-   * **Type / Scope:** Real-engine `pn-sbc` framebuffer studio plus GPU layout/glyph stress mode.
-   * **Proposed Changes:** Add toggleable GPU layout and glyph stress mode inside `pn-island`, implement explicit WebGL2 context-loss state handling (`Ready -> Lost -> Rebuilding -> Ready`), drop immediately to `Dormant0Hz` when input stops, and add local zero-egress **Copy Diagnostic JSON** export.
-3. **`Cargo.toml`, `crates/pn-xtask/src/gates.rs`, and `crates/pn-xtask/src/site.rs` (Modify)**
-   * **Type / Scope:** Workspace exclusion list and `xtask` governance checks.
-   * **Proposed Changes:** Remove `crates/pn-arcade*` and `crates/pn-flagship*` from `Cargo.toml` `exclude` in Phase 2, and enforce uniform studio SLOC, route, and payload caps (`Q1`).
-4. **`crates/pn-arcade/`, `crates/pn-arcade-sys/`, `crates/pn-flagship/`, and `crates/pn-flagship-sys/` (Delete in Phase 2)**
-   * **Type / Scope:** Retired game crates.
-   * **Proposed Changes:** Delete after Phase 0 completes one clean deploy cycle.
-5. **`.github/workflows/website.yml`, `.github/workflows/ci.yml`, `.github/workflows/docs.yml`, and `.github/workflows/pages.yml` (Modify)**
-   * **Type / Scope:** CI and deploy workflows.
-   * **Proposed Changes:** Flip game route probes to assert HTTP `301` plus `Location: /play/` in Phase 0; remove `pn-arcade*`/`pn-flagship*` `cargo-deny`, `fmt`, `clippy`, and `test` steps in Phase 2; add the `Q3` headless smoke check against `/play/studio/`.
+* `crates/sn-site/src/cli.rs`: Remove `--flagship-dir` and `--arcade-dir`.
+* `crates/sn-site/src/{lib,routes,verify}.rs` and `tests/integration.rs`: Remove embedded `FLAGSHIP_CSS`, `44` game routes, game CSP blocks, and `BuildOptions` `arcade_dir`/`flagship_dir` fields. Promote `12` `/play/*` aliases and `44` game redirects to `/learn/` (`301`). Keep `ISLAND_WASM_GZIP_HARD_CAP = 307_200`.
+* `learn/katas.yaml` and `learn/katas/16..38`: Delete `23` game-mechanic katas (`16` through `38-crater-span-check`); keep `01`–`15`.
+* Workflows: Update `.github/workflows/ci.yml`, `.github/workflows/website.yml`, and `.github/workflows/pages.yml` (remove `crates/sn-arcade*` paths). Leave `.github/workflows/docs.yml` unchanged (no game jobs).
 
-### Verification Plan
+#### Section C: `Tantrh/prangri`
 
-* **Documentation and Citations (`sharbh`):** `cargo xtask docs sync`, `cargo xtask docs check`, and `cargo xtask research check` exit `0`.
-* **Build and Studio Checks (All 3 Repos):** `cargo xtask island build`, `cargo xtask island check` (or repo-equivalent studio check), and `*-site build` / `*-site check` pass with `0` warnings and confirm `<= 1` WASM crate pair, `<= 3` WASM routes, and `0 B` JS/WASM on `gh-pages`.
-* **Unit and Parity Tests:** `srx-island` `tests/policy_parity.rs` matches `CedarPolicyEngine` identically; `sn-island` tests cover all three preset tabs and strict C11 output; `pn-island` tests cover `C8-PLTE`/`RGB565`, CVD heatmap, and stress mode bounds; `shulni` `cargo xtask learn check --all` passes katas `01`–`15`.
-* **Static Analysis:** `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` pass on every modified studio, site, and `xtask` crate.
-* **E2E / Integration:** Post-deploy `website.yml` verifies HTTP `301` and `Location` on retired game URLs (`0` HTTP `404`s), `script-src 'none'` on non-studio routes, SRI integrity on studio assets, and the `Q3` headless browser smoke check (zero console errors, non-blank render, `Dormant0Hz` idle after interaction).
+* `crates/pn-site/src/prangri/cli.rs`: Remove `--flagship-dir` and `--arcade-dir`.
+* `crates/pn-site/src/prangri/routes/{arcade,flagship,flagship_copy,games}.rs`, `routes.rs`, `theme.rs`, and `assets/{arcade,flagship}.css`: Delete `44` game routes and CSS assets; keep `/play/studio/*`.
+* `crates/pn-site/src/core/edge/cloudflare.rs`: Remove `44` game CSP blocks and `/assets/flagship*` headers; add `1`-hop `301` redirects to `/play/`.
+* `crates/pn-site/src/core/verify.rs` and `core/verify/{assets,site}.rs`: Remove game checks; keep `ISLAND_WASM_GZIP_HARD_CAP = 122_880` and `ISLAND_BOOT_JS_GZIP_HARD_CAP = 4_096`.
+* `learn/katas/16..38`: Delete `23` game-mechanic katas (`16-blink-row-clamp` through `38-twin-cannon-hit`); keep `01`–`15`.
+* Workflows: Update `.github/workflows/ci.yml` (`pn-arcade*`, `pn-flagship*`), `.github/workflows/website.yml`, and `.github/workflows/pages.yml` (`crates/pn-arcade*` paths). Leave `.github/workflows/docs.yml` unchanged (no game jobs).
+
+*Phase `1` rollback:* Revert the Phase `1` PR to restore routes and `302` redirects before crate deletion.
+
+### Phase 2: Atomic Crate Deletion and Governance Lock (All `3` Repos)
+
+1. Delete all `12` crate directories: `tools/srx-{flagship,arcade}{,-sys}`, `crates/sn-{flagship,arcade}{,-sys}`, and `crates/pn-{flagship,arcade}{,-sys}`. Remove their entries from `[workspace].exclude` in each root `Cargo.toml`.
+2. In `sharbh` (`tools/srx-xtask`):
+   * Delete `tools/srx-xtask/src/arcade.rs` and `tools/srx-xtask/src/flagship.rs`.
+   * Remove `pub mod arcade;` and `pub mod flagship;` from `tools/srx-xtask/src/lib.rs`.
+   * Remove `arcade`/`flagship` imports and `print_usage()` entries from `tools/srx-xtask/src/main.rs`.
+   * Remove `srx-arcade-sys` and `srx-flagship-sys` from `UNSAFE_DENY_ALLOWLIST` in `tools/srx-xtask/src/validate.rs`.
+   * Remove `srx-arcade-sys` only from `TIER2_CRATES` in `tools/srx-xtask/src/tdd.rs` (update `10` to `9`) and `ALLOWED_UNSAFE_LEAF_CRATES` in `crates/srx-verify/src/bench.rs`.
+3. Mark `design/flagship.md`, `design/arcade.md`, `design/optics.md`, and `adr/0013-arcade.md` as `Superseded by adr/0046-studios.md`. Set `adr/0046-studios.md` to `Status: Accepted` and run `cargo xtask docs sync`.
+
+*Phase `2` rollback:* Revert the Phase `2` commit to restore the deleted crates.
+
+---
+
+## Verification Plan
+
+* **`sharbh`:**
+  * `cargo test --manifest-path tools/srx-island/Cargo.toml`
+  * `cargo clippy --manifest-path tools/srx-island/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`
+  * `cargo xtask island check`
+  * `cargo xtask site build --target website --out target/site && cargo xtask site verify --target website --out target/site`
+  * `cargo xtask validate && cargo xtask version check && cargo xtask design check --strict && cargo xtask docs check && cargo xtask docs deferred-check && cargo xtask research check`
+  * `git ls-files '*.js'` (must return empty)
+* **`shulni`:**
+  * `cargo xtask compiler studio-wasm --out target/island && cargo run --release --manifest-path crates/sn-island/Cargo.toml --bin sn-island-boot -- --out target/island/boot.js`
+  * `cargo test --manifest-path crates/sn-island/Cargo.toml && cargo test --manifest-path crates/sn-site/Cargo.toml`
+  * `cargo clippy --manifest-path crates/sn-island/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`
+  * `git ls-files '*.js'` (must return empty)
+* **`prangri`:**
+  * `cargo test --manifest-path crates/pn-island/Cargo.toml && cargo test --manifest-path crates/pn-island-sys/Cargo.toml`
+  * `cargo clippy --manifest-path crates/pn-island/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`
+  * `cargo test --manifest-path crates/pn-site/Cargo.toml`
+  * `git ls-files '*.js'` (must return empty)
+* **Live HTTP probes:** Probe all `132` retired game routes (`44` per repository). Confirm HTTP `302` in Phase `0` and HTTP `301` in Phase `1` with a `1`-hop `Location` to `/learn/` or `/play/`. Confirm HTTP `200` and exact CSP headers on `/learn/studio/`, `/play/studio/`, and `/contain/replay/`.
 
 ---
 
@@ -326,11 +233,11 @@ These alternatives were evaluated during the `/egm-brainstorm` review (`6c4a55d8
 
 | Paper | Relation | Domain | Grounding in This Design |
 | :--- | :--- | :--- | :--- |
-| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` policy semantics ground the `srx-island` Policy Studio and the host-parity test requirement. |
-| [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Saltzer and Schroeder economy of mechanism and least privilege support removing 12 unused game crates and restoring `script-src 'none'` on retired routes. |
-| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Miller response-time thresholds ground immediate interactive feedback and `0 Hz` idle pacing for the three `*-island` studios. |
-| [`10.1109/tvcg.2009.113`](https://doi.org/10.1109/tvcg.2009.113) | `adopt` | [editor](../research/editor.md) | Machado CVD matrices ground the live color-vision-deficiency pixel-diff checks inside `pn-island` (`prangri`). |
+| [`10.1145/3649835`](https://doi.org/10.1145/3649835) | `adopt` | [security](../research/security.md) | `Cedar` policy semantics ground `srx-island` subset rules and the deferred host parity test. |
+| [`10.1109/proc.1975.9939`](https://doi.org/10.1109/proc.1975.9939) | `baseline` | [security](../research/security.md) | Saltzer and Schroeder least privilege supports removal of `12` unused game crates and `script-src 'none'`. |
+| [`10.1145/1476589.1476628`](https://doi.org/10.1145/1476589.1476628) | `adopt` | [editor](../research/editor.md) | Miller response-time bounds ground fast studio feedback and `0 Hz` idle pacing. |
+| [`10.1109/tvcg.2009.113`](https://doi.org/10.1109/tvcg.2009.113) | `adopt` | [editor](../research/editor.md) | Machado CVD matrices ground color-vision-deficiency checks inside `pn-island`. |
 
 ---
 
-*Drafted with EGM*
+*Remediated from consolidated EGM review (`8e09bae4d`).*
