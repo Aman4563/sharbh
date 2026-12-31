@@ -2524,7 +2524,8 @@ pub fn effective_kv_layer_tokens_for_range(
                 )
                 .then_some(4)
             })
-            .or_else(|| (summary.architecture == "gpt-oss").then_some(2));
+            .or_else(|| (summary.architecture == "gpt-oss").then_some(2))
+            .or_else(|| (summary.architecture == "plamo3").then_some(8));
         let swa_cap = w
             .saturating_add(SWA_RING_SLACK_TOKENS as u32)
             .min(ctx_tokens);
@@ -3809,6 +3810,28 @@ mod tests {
             fit_mellum.kv_cache_mib < fit_d.kv_cache_mib,
             "expected mellum hybrid SWA kv ({}) < dense ({})",
             fit_mellum.kv_cache_mib,
+            fit_d.kv_cache_mib
+        );
+
+        let mut plamo3_swa = dense.clone();
+        plamo3_swa.architecture = "plamo3".to_owned();
+        plamo3_swa.sliding_window = Some(1_024);
+        plamo3_swa.sliding_window_pattern = None;
+        let eff_plamo3_def = super::effective_kv_layer_tokens_for_range(&plamo3_swa, 0, 8, 16_384);
+        let mut plamo3_exp = plamo3_swa.clone();
+        plamo3_exp.sliding_window_pattern = Some(8);
+        let eff_plamo3_exp = super::effective_kv_layer_tokens_for_range(&plamo3_exp, 0, 8, 16_384);
+        assert_eq!(
+            eff_plamo3_def,
+            7 * (1_024 + super::SWA_RING_SLACK_TOKENS as u128) + 16_384
+        );
+        assert_eq!(eff_plamo3_def, eff_plamo3_exp);
+        let fit_plamo3 =
+            predict_fit_from_summary_with_kv_quant(&plamo3_swa, 16_384, 3_600, KvQuantMode::F16);
+        assert!(
+            fit_plamo3.kv_cache_mib < fit_d.kv_cache_mib,
+            "expected plamo3 hybrid SWA kv ({}) < dense ({})",
+            fit_plamo3.kv_cache_mib,
             fit_d.kv_cache_mib
         );
     }

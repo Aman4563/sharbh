@@ -107,6 +107,9 @@ fn is_supported_gguf_arch(arch: &str) -> bool {
             | "dbrx"
             | "falcon"
             | "apertus"
+            | "plamo3"
+            | "arctic"
+            | "chatglm"
     )
 }
 
@@ -1658,6 +1661,9 @@ fn load_weights_on_device(
         "dbrx" => Some("dbrx"),
         "falcon" => Some("falcon"),
         "apertus" => Some("apertus"),
+        "plamo3" => Some("plamo3"),
+        "arctic" => Some("arctic"),
+        "chatglm" => Some("chatglm"),
         _ => None,
     };
     let n_expert = prefix
@@ -1720,6 +1726,9 @@ fn load_weights_on_device(
                     | "dbrx"
                     | "falcon"
                     | "apertus"
+                    | "plamo3"
+                    | "arctic"
+                    | "chatglm"
             )
             || n_expert > 1)
     {
