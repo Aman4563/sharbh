@@ -430,6 +430,44 @@ pub fn relay_mode_for_egress(
     }
 }
 
+fn open_regular_verified(path: &Path, label: &str) -> Result<fs::File, CollabError> {
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| CollabError::Io(format!("stat {label}: {e}")))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(CollabError::Io(format!(
+            "{label} must be a regular non-symlink file"
+        )));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| CollabError::Io(format!("open {label}: {e}")))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| CollabError::Io(format!("fstat {label}: {e}")))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(CollabError::Io(format!(
+            "{label} must be a regular non-symlink file"
+        )));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened_meta.dev(), opened_meta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(CollabError::Io(format!(
+                "{label} changed between stat and open"
+            )));
+        }
+    }
+    Ok(file)
+}
+
 /// Loads or creates a persistent `0o600` Ed25519 mesh node secret key in `store_dir`.
 pub fn load_or_create_mesh_secret_key(store_dir: &Path) -> Result<SecretKey, CollabError> {
     validate_clean_path(store_dir, "store_dir")?;
@@ -448,11 +486,19 @@ pub fn load_or_create_mesh_secret_key(store_dir: &Path) -> Result<SecretKey, Col
                     meta.len()
                 )));
             }
-            let mut f = fs::File::open(&key_path)
-                .map_err(|e| CollabError::Io(format!("open mesh_node.key: {e}")))?;
-            let mut raw = Zeroizing::new([0u8; 32]);
-            f.read_exact(raw.as_mut())
+            let f = open_regular_verified(&key_path, "mesh_node.key")?;
+            let mut buf = Zeroizing::new(Vec::with_capacity(33));
+            f.take(33)
+                .read_to_end(&mut buf)
                 .map_err(|e| CollabError::Io(format!("read mesh_node.key: {e}")))?;
+            if buf.len() != 32 {
+                return Err(CollabError::Io(format!(
+                    "mesh_node.key has invalid length {} (expected 32)",
+                    buf.len()
+                )));
+            }
+            let mut raw = Zeroizing::new([0u8; 32]);
+            raw.copy_from_slice(&buf);
             if *raw == [0u8; 32] {
                 return Err(CollabError::Io(
                     "mesh_node.key must not be all zeros".to_owned(),
@@ -468,11 +514,27 @@ pub fn load_or_create_mesh_secret_key(store_dir: &Path) -> Result<SecretKey, Col
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
+                opts.mode(0o600)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
             }
             let mut f = opts
                 .open(&key_path)
                 .map_err(|err| CollabError::Io(format!("create mesh_node.key: {err}")))?;
+            let created_meta = match f.metadata() {
+                Ok(m) => m,
+                Err(err) => {
+                    drop(f);
+                    let _ = fs::remove_file(&key_path);
+                    return Err(CollabError::Io(format!("fstat mesh_node.key: {err}")));
+                }
+            };
+            if !created_meta.file_type().is_file() {
+                drop(f);
+                let _ = fs::remove_file(&key_path);
+                return Err(CollabError::Io(
+                    "mesh_node.key must be a regular non-symlink file".to_owned(),
+                ));
+            }
             f.write_all(raw.as_ref())
                 .map_err(|err| CollabError::Io(format!("write mesh_node.key: {err}")))?;
             f.sync_all()
@@ -839,11 +901,7 @@ impl IrohBlobNode {
             .await
             .map_err(|e| CollabError::Io(format!("iroh export staging slot: {e}")))?;
 
-        if let Ok(meta) = fs::symlink_metadata(staging_slot)
-            && !meta.file_type().is_symlink()
-            && meta.file_type().is_file()
-            && let Ok(file) = OpenOptions::new().read(true).open(staging_slot)
-        {
+        if let Ok(file) = open_regular_verified(staging_slot, "staging_slot") {
             let _ = apply_nocache_hint(&file);
             let _ = flush_and_drop_page_cache(&file, 0, bytes_written);
         }
@@ -856,5 +914,49 @@ impl IrohBlobNode {
         let _ = self.store.shutdown().await;
         self.endpoint.close().await;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mesh_secret_key_and_staging_open_enforce_0600_length_and_reject_symlinks() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-iroh-key-test-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let k1 = load_or_create_mesh_secret_key(&dir).unwrap_or_else(|e| panic!("create key: {e}"));
+        let k2 = load_or_create_mesh_secret_key(&dir).unwrap_or_else(|e| panic!("reload key: {e}"));
+        assert_eq!(k1.public(), k2.public());
+
+        let key_path = dir.join("mesh_node.key");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = fs::symlink_metadata(&key_path).unwrap_or_else(|e| panic!("stat: {e}"));
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+            let sym_dir = dir.join("sym-store");
+            fs::create_dir_all(&sym_dir).unwrap_or_else(|e| panic!("mkdir sym_dir: {e}"));
+            std::os::unix::fs::symlink(&key_path, sym_dir.join("mesh_node.key"))
+                .unwrap_or_else(|e| panic!("symlink key: {e}"));
+            assert!(load_or_create_mesh_secret_key(&sym_dir).is_err());
+            assert!(open_regular_verified(&sym_dir.join("mesh_node.key"), "staging_slot").is_err());
+        }
+
+        let bad_dir = dir.join("bad-len");
+        fs::create_dir_all(&bad_dir).unwrap_or_else(|e| panic!("mkdir bad_dir: {e}"));
+        fs::write(bad_dir.join("mesh_node.key"), [7u8; 33])
+            .unwrap_or_else(|e| panic!("write bad len: {e}"));
+        assert!(load_or_create_mesh_secret_key(&bad_dir).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

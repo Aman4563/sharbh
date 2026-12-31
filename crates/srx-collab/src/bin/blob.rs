@@ -1102,6 +1102,17 @@ fn read_bounded_regular_file(
         opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = opts.open(path).map_err(|e| format!("open {label}: {e}"))?;
+    let opened_meta = file.metadata().map_err(|e| format!("fstat {label}: {e}"))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened_meta.dev(), opened_meta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(format!("{label} changed between stat and open"));
+        }
+    }
     let mut buf = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0).min(max_bytes));
     file.take(max_bytes as u64 + 1)
         .read_to_end(&mut buf)
@@ -1113,16 +1124,46 @@ fn read_bounded_regular_file(
 }
 
 fn write_new_private_file(path: &Path, bytes: &[u8], label: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let parent_meta =
+        std::fs::symlink_metadata(parent).map_err(|e| format!("stat {label} parent: {e}"))?;
+    if parent_meta.file_type().is_symlink() || !parent_meta.file_type().is_dir() {
+        return Err(format!(
+            "{label} parent must be a regular non-symlink directory"
+        ));
+    }
+    if let Ok(m) = std::fs::symlink_metadata(path)
+        && (m.file_type().is_symlink() || !m.file_type().is_file())
+    {
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+        opts.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let mut f = opts
         .open(path)
         .map_err(|e| format!("create {label}: {e}"))?;
+    let created_meta = match f.metadata() {
+        Ok(m) => m,
+        Err(e) => {
+            drop(f);
+            let _ = std::fs::remove_file(path);
+            return Err(format!("fstat {label}: {e}"));
+        }
+    };
+    if !created_meta.file_type().is_file() {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        return Err(format!("{label} must be a regular non-symlink file"));
+    }
     f.write_all(bytes)
         .and_then(|()| f.sync_data())
         .map_err(|e| format!("write {label}: {e}"))
@@ -2025,5 +2066,46 @@ mod tests {
     #[test]
     fn sanitize_cli_arg_strips_hangul_filler_and_annotation() {
         assert_eq!(sanitize_cli_arg("a\u{3164}\u{FFF9}b"), "ab");
+    }
+
+    #[test]
+    fn blob_file_helpers_enforce_bounds_0600_and_reject_symlinks() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-blob-io-test-{}-{nanos}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let file = dir.join("meta.bin");
+        write_new_private_file(&file, b"hello-blob", "meta")
+            .unwrap_or_else(|e| panic!("write: {e}"));
+        assert_eq!(
+            read_bounded_regular_file(&file, 64, "meta").ok(),
+            Some(b"hello-blob".to_vec())
+        );
+        assert!(read_bounded_regular_file(&file, 4, "meta").is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let meta = std::fs::symlink_metadata(&file).unwrap_or_else(|e| panic!("stat: {e}"));
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+            let sym_file = dir.join("sym.bin");
+            std::os::unix::fs::symlink(&file, &sym_file)
+                .unwrap_or_else(|e| panic!("symlink file: {e}"));
+            assert!(read_bounded_regular_file(&sym_file, 64, "sym").is_err());
+            assert!(write_new_private_file(&sym_file, b"x", "sym").is_err());
+
+            let sym_dir = dir.join("sym-dir");
+            std::os::unix::fs::symlink(&dir, &sym_dir)
+                .unwrap_or_else(|e| panic!("symlink dir: {e}"));
+            assert!(write_new_private_file(&sym_dir.join("new.bin"), b"x", "sym-parent").is_err());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

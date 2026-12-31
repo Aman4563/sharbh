@@ -18,8 +18,8 @@ use srx_collab::compute::{
 use srx_collab::iroh::{IrohBlobNode, relay_mode_for_egress};
 use srx_proto::{EgressTier, MESH_ALPN, TENSOR_ALPN};
 use std::collections::BTreeSet;
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
@@ -444,6 +444,63 @@ fn parse_args() -> Result<Option<MeshCli>, String> {
     }))
 }
 
+fn read_peer_addr_file(path: &Path, flag: &str) -> Result<Vec<u8>, String> {
+    const MAX_PEER_ADDR_BYTES: usize = 65_536;
+    let meta =
+        fs::symlink_metadata(path).map_err(|e| format!("stat {flag} peer addr file: {e}"))?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return Err(format!(
+            "{flag} peer addr file must be a regular non-symlink file"
+        ));
+    }
+    if meta.len() > MAX_PEER_ADDR_BYTES as u64 {
+        return Err(format!(
+            "{flag} peer addr file exceeds {MAX_PEER_ADDR_BYTES} bytes"
+        ));
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = opts
+        .open(path)
+        .map_err(|e| format!("open {flag} peer addr file: {e}"))?;
+    let opened_meta = file
+        .metadata()
+        .map_err(|e| format!("fstat {flag} peer addr file: {e}"))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!(
+            "{flag} peer addr file must be a regular non-symlink file"
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (opened_meta.dev(), opened_meta.ino()) != (meta.dev(), meta.ino()) {
+            return Err(format!(
+                "{flag} peer addr file changed between stat and open"
+            ));
+        }
+    }
+    let mut buf = Vec::with_capacity(
+        usize::try_from(meta.len())
+            .unwrap_or(0)
+            .min(MAX_PEER_ADDR_BYTES),
+    );
+    file.take(MAX_PEER_ADDR_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("read {flag} peer addr file: {e}"))?;
+    if buf.len() > MAX_PEER_ADDR_BYTES {
+        return Err(format!(
+            "{flag} peer addr file exceeds {MAX_PEER_ADDR_BYTES} bytes"
+        ));
+    }
+    Ok(buf)
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = match parse_args() {
@@ -509,7 +566,6 @@ async fn main() -> ExitCode {
     let resolve_proxy_list = |list: Vec<(PathBuf, PathBuf)>,
                               flag: &str|
      -> Result<Vec<(PathBuf, iroh::EndpointAddr)>, String> {
-        const MAX_PEER_ADDR_BYTES: u64 = 65_536;
         let mut out = Vec::with_capacity(list.len());
         for (proxy_sock, addr_path) in list {
             if let Ok(meta) = fs::symlink_metadata(&proxy_sock)
@@ -517,20 +573,7 @@ async fn main() -> ExitCode {
             {
                 return Err(format!("{flag} socket must not be a symlink"));
             }
-            let meta = fs::symlink_metadata(&addr_path)
-                .map_err(|e| format!("stat {flag} peer addr file: {e}"))?;
-            if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                return Err(format!(
-                    "{flag} peer addr file must be a regular non-symlink file"
-                ));
-            }
-            if meta.len() > MAX_PEER_ADDR_BYTES {
-                return Err(format!(
-                    "{flag} peer addr file exceeds {MAX_PEER_ADDR_BYTES} bytes"
-                ));
-            }
-            let raw =
-                fs::read(&addr_path).map_err(|e| format!("read {flag} peer addr file: {e}"))?;
+            let raw = read_peer_addr_file(&addr_path, flag)?;
             let addr: iroh::EndpointAddr = serde_json::from_slice(&raw)
                 .map_err(|e| format!("parse {flag} peer addr file: {e}"))?;
             if !cli.allowed_peers.contains(addr.id.as_bytes()) {
@@ -851,5 +894,38 @@ mod tests {
     #[test]
     fn validate_clean_dir_rejects_tag_scalar() {
         assert!(validate_clean_dir("/tmp/mesh\u{E0001}", "--dir").is_err());
+    }
+
+    #[test]
+    fn read_peer_addr_file_caps_size_and_rejects_symlinks() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("srx-mesh-addr-test-{}-{nanos}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("mkdir: {e}"));
+
+        let ok_file = dir.join("peer.json");
+        fs::write(&ok_file, b"{}").unwrap_or_else(|e| panic!("write: {e}"));
+        assert_eq!(
+            read_peer_addr_file(&ok_file, "--tensor-proxy").ok(),
+            Some(b"{}".to_vec())
+        );
+
+        let big_file = dir.join("big.json");
+        fs::write(&big_file, vec![b'x'; 65_537]).unwrap_or_else(|e| panic!("write big: {e}"));
+        assert!(read_peer_addr_file(&big_file, "--tensor-proxy").is_err());
+
+        #[cfg(unix)]
+        {
+            let sym_file = dir.join("sym.json");
+            std::os::unix::fs::symlink(&ok_file, &sym_file)
+                .unwrap_or_else(|e| panic!("symlink: {e}"));
+            assert!(read_peer_addr_file(&sym_file, "--tensor-proxy").is_err());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
