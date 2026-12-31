@@ -887,7 +887,15 @@ impl TwinExtV1 {
         }
         if !matches!(
             self.action.as_str(),
-            "repro_ingest" | "repro_run" | "shadow_replay" | "proof_decayed"
+            "repro_ingest"
+                | "repro_run"
+                | "shadow_replay"
+                | "proof_decayed"
+                | "twin_ingest"
+                | "twin_spawn"
+                | "twin_step"
+                | "twin_diff"
+                | "twin_teardown"
         ) {
             return Err(KernelError::Storage(format!(
                 "invalid srx_twin_v1 action '{}'",

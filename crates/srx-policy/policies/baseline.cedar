@@ -1081,6 +1081,68 @@ when { context.axes.egressTier == "AirgapLocal" && !context.scheduledGrantAirgap
 forbid (principal, action == Srx::Action::"ExecuteScheduledAutomation", resource)
 when { context.voiceConfirmed && !context.hardwareBiometricVerified };
 
+// RFC-C2 Invariant 1: Forbid spawning or stepping a runtime twin outside AirgapLocal.
+@id("inv-twin-airgap")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"SpawnRuntimeTwin",
+        Srx::Action::"StepRuntimeTwin"
+    ],
+    resource
+) when {
+    context.axes.egressTier != "AirgapLocal" ||
+    context.twinEgressPolicy != "AirgapLocal"
+};
+
+// RFC-C2 Invariant 2: Forbid silent downgrade from Mandrh or Tier1MicroVm.
+@id("inv-twin-no-downgrade")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"SpawnRuntimeTwin",
+        Srx::Action::"StepRuntimeTwin"
+    ],
+    resource
+) when {
+    context.twinDowngradeAttempted ||
+    (context.twinBackend != "Mandrh" && context.twinBackend != "Tier1MicroVm")
+};
+
+// RFC-C2 Invariant 3: Deny Worker plane and read-only/kiosk/observer peers.
+@id("inv-twin-worker-deny")
+forbid (
+    principal,
+    action in [
+        Srx::Action::"SpawnRuntimeTwin",
+        Srx::Action::"StepRuntimeTwin",
+        Srx::Action::"TeardownRuntimeTwin"
+    ],
+    resource
+) when {
+    principal is Srx::Worker ||
+    context.twinIsWorkerPlane ||
+    context.twinIsReadonlyPeer ||
+    (principal is Srx::Peer && (
+        principal.surfaceKind == "TvKiosk" ||
+        principal.role == "KioskViewer" ||
+        principal.role == "Observer" ||
+        !principal.verified ||
+        principal.revoked
+    ))
+};
+
+// RFC-C2 Invariant 4: Cap 16 GiB laptop profiles to at most 1 active VM twin <= 1536 MiB.
+@id("inv-twin-single-vm")
+forbid (
+    principal,
+    action == Srx::Action::"SpawnRuntimeTwin",
+    resource
+) when {
+    context.twinActiveCount >= 1 ||
+    context.twinMemoryMib > 1536
+};
+
 // Baseline permit allowing safe operations unless a forbid invariant fires.
 @id("base-permit-safe-defaults")
 permit (

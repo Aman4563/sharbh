@@ -72,6 +72,13 @@ namespace Srx {
         scheduledGrantRevoked: Bool,
         scheduledGrantBudgetOk: Bool,
         scheduledGrantAirgapSafe: Bool,
+        twinEgressPolicy: String,
+        twinBackend: String,
+        twinDowngradeAttempted: Bool,
+        twinActiveCount: Long,
+        twinIsWorkerPlane: Bool,
+        twinIsReadonlyPeer: Bool,
+        twinMemoryMib: Long,
     };
 
     entity User;
@@ -240,6 +247,12 @@ namespace Srx {
     action ExecuteScheduledAutomation appliesTo {
         principal: [User, Agent, Worker, Plugin, Peer],
         resource: [Repo, File, Endpoint, Tool],
+        context: SecurityContext
+    };
+
+    action SpawnRuntimeTwin, StepRuntimeTwin, DiffRuntimeTwin, TeardownRuntimeTwin appliesTo {
+        principal: [User, Agent, Worker, Plugin, Peer],
+        resource: [Repo, File],
         context: SecurityContext
     };
 }

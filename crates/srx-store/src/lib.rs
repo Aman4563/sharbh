@@ -53,7 +53,7 @@ pub use identity_db::{
 };
 pub use kernel_db::{
     ASSURANCE_EVIDENCE_CAS_OWNER_KIND, AutoclearStateSnapshot, BestEffortAcknowledgment,
-    BotMemoryIndexRecord, BotTriggerRecord, CONTRACT_BATCH_CAS_OWNER_KIND, CacheLedgerRecord,
+    BotMemoryIndexRecord, BotTriggerRecord, CAS_OWNER_RUNTIME_TWIN, CONTRACT_BATCH_CAS_OWNER_KIND, CacheLedgerRecord,
     CloudLeaseRecord, CohortSoakRow, ConsumedReceiptRecord, ContractBatchRepoRow, ContractBatchRow,
     DebugHypothesisRecord, DebugProbeRecord, DiffAnnotationRow, EVAL_RUN_CAS_OWNER_KIND,
     EvalRunRow, FileEditIntentRecord, HYPERPLAN_CAS_PIN_TTL_NS, HavoSummaryRows, HubTapSyncReport,

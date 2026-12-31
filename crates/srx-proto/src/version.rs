@@ -287,6 +287,9 @@ pub const EXT_CAP_HAVO_V1: &str = "havo_v1";
 /// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for edge ingress and scheduled grants (`ADR-0046`).
 pub const EXT_CAP_EDGE_INGRESS_V1: &str = "edge_ingress_v1";
 
+/// UTF-8 capability token negotiated inside `EXT_TAG_CAP_EXT_V2` for stateful runtime twins (`RFC-C2`).
+pub const EXT_CAP_TWIN_V1: &str = "twin_v1";
+
 /// Maximum number of capability tokens inside one `EXT_TAG_CAP_EXT_V2` payload.
 pub const CAP_EXT_V2_MAX_TOKENS: usize = 64;
 
@@ -735,7 +738,12 @@ pub mod rpc_kind {
     pub const CMD_MN_UKI_BLESS: u16 = 0x0D96;
     pub const CMD_MN_HOST_STATUS_V2: u16 = 0x0D97;
     pub const CMD_MN_WORLD_FORK_V2: u16 = 0x0D98;
-    // 0x0D99..=0x0D9F reserved.
+    // Stateful runtime twin RPCs (`RFC-C2`, `EXT_CAP_TWIN_V1`, `0x0D99..=0x0D9C`).
+    pub const CMD_MN_TWIN_SPAWN: u16 = 0x0D99;
+    pub const CMD_MN_TWIN_REPLAY_STEP: u16 = 0x0D9A;
+    pub const CMD_MN_TWIN_SNAPSHOT_DIFF: u16 = 0x0D9B;
+    pub const CMD_MN_TWIN_TEARDOWN: u16 = 0x0D9C;
+    // 0x0D9D..=0x0D9F reserved.
     pub const MANDRH_RANGE_END: u16 = 0x0D9F;
     // Split-tier browser takeover & Mandrh viewport RPCs (`ADR-0037`, `CapFlags::BROWSER_VIEWPORT_V1 = 1 << 47`, `0x0DA0..=0x0DAF`).
     pub const VIEWPORT_RANGE_START: u16 = 0x0DA0;

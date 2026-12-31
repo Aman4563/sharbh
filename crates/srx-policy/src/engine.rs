@@ -434,6 +434,33 @@ pub struct ReproPolicyContext {
     pub has_declass_receipt: bool,
 }
 
+/// Sidecar stateful runtime twin attributes (`RFC-C2`, `design/twin.md`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TwinPolicyContext {
+    pub egress_policy: String,
+    pub backend: String,
+    pub downgrade_attempted: bool,
+    pub active_count: i64,
+    pub is_worker_plane: bool,
+    pub is_readonly_peer: bool,
+    pub memory_mib: i64,
+}
+
+impl Default for TwinPolicyContext {
+    fn default() -> Self {
+        Self {
+            egress_policy: "AirgapLocal".to_owned(),
+            backend: "Mandrh".to_owned(),
+            downgrade_attempted: false,
+            active_count: 0,
+            is_worker_plane: false,
+            is_readonly_peer: false,
+            memory_mib: 512,
+        }
+    }
+}
+
 impl Default for ReproPolicyContext {
     fn default() -> Self {
         Self {
@@ -1538,6 +1565,7 @@ impl CedarPolicyEngine {
         contract: &ContractPolicyContext,
         repro: &ReproPolicyContext,
         havo: &HavoPolicyContext,
+        twin: &TwinPolicyContext,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
         scheduled_grant: &ScheduledGrantPolicyContext,
@@ -1849,6 +1877,34 @@ impl CedarPolicyEngine {
                 "scheduledGrantAirgapSafe".to_owned(),
                 RestrictedExpression::new_bool(scheduled_grant.airgap_safe),
             ),
+            (
+                "twinEgressPolicy".to_owned(),
+                RestrictedExpression::new_string(twin.egress_policy.clone()),
+            ),
+            (
+                "twinBackend".to_owned(),
+                RestrictedExpression::new_string(twin.backend.clone()),
+            ),
+            (
+                "twinDowngradeAttempted".to_owned(),
+                RestrictedExpression::new_bool(twin.downgrade_attempted),
+            ),
+            (
+                "twinActiveCount".to_owned(),
+                RestrictedExpression::new_long(twin.active_count),
+            ),
+            (
+                "twinIsWorkerPlane".to_owned(),
+                RestrictedExpression::new_bool(twin.is_worker_plane),
+            ),
+            (
+                "twinIsReadonlyPeer".to_owned(),
+                RestrictedExpression::new_bool(twin.is_readonly_peer),
+            ),
+            (
+                "twinMemoryMib".to_owned(),
+                RestrictedExpression::new_long(twin.memory_mib),
+            ),
         ]);
 
         Context::from_pairs(ctx_map).map_err(|e| PolicyError::EntityParse(e.to_string()))
@@ -1879,6 +1935,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1909,6 +1966,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1939,6 +1997,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -1972,6 +2031,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2002,6 +2062,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2032,6 +2093,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2062,6 +2124,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2092,6 +2155,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2122,6 +2186,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2152,6 +2217,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2182,6 +2248,7 @@ impl CedarPolicyEngine {
             contract,
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2212,6 +2279,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             repro,
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2242,6 +2310,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             havo,
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
@@ -2272,6 +2341,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             Some(deep_link),
             None,
             &TaskEnvPolicyContext::default(),
@@ -2302,6 +2372,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             Some(update_release),
             &TaskEnvPolicyContext::default(),
@@ -2332,6 +2403,7 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             task_env,
@@ -2362,10 +2434,42 @@ impl CedarPolicyEngine {
             &ContractPolicyContext::default(),
             &ReproPolicyContext::default(),
             &HavoPolicyContext::default(),
+            &TwinPolicyContext::default(),
             None,
             None,
             &TaskEnvPolicyContext::default(),
             scheduled_grant,
+            now_ns,
+        )
+    }
+
+    /// Evaluates a policy request with sidecar stateful runtime twin attributes (`RFC-C2`).
+    pub fn evaluate_with_twin_attrs(
+        &self,
+        request: &PolicyRequest,
+        twin: &TwinPolicyContext,
+        now_ns: i64,
+    ) -> Result<PolicyDecision, PolicyError> {
+        self.evaluate_internal(
+            request,
+            None,
+            PluginCrlState::UnboundLocal,
+            false,
+            AirgapEvalAttrs::default(),
+            &MeshPolicyContext::default(),
+            None,
+            &BotProfilePolicyContext::default(),
+            &SpacePolicyContext::default(),
+            &BrowserTakeoverPolicyContext::default(),
+            &ReviewPolicyContext::default(),
+            &ContractPolicyContext::default(),
+            &ReproPolicyContext::default(),
+            &HavoPolicyContext::default(),
+            twin,
+            None,
+            None,
+            &TaskEnvPolicyContext::default(),
+            &ScheduledGrantPolicyContext::default(),
             now_ns,
         )
     }
@@ -2387,6 +2491,7 @@ impl CedarPolicyEngine {
         contract: &ContractPolicyContext,
         repro: &ReproPolicyContext,
         havo: &HavoPolicyContext,
+        twin: &TwinPolicyContext,
         deep_link: Option<&DeepLinkEntityAttrs>,
         update_release: Option<&UpdateReleasePolicyContext>,
         task_env: &TaskEnvPolicyContext,
@@ -2435,6 +2540,7 @@ impl CedarPolicyEngine {
             contract,
             repro,
             havo,
+            twin,
             update_release,
             task_env,
             scheduled_grant,

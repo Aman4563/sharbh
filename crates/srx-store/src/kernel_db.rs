@@ -14544,6 +14544,8 @@ fn query_contract_batch_repos_tx(
 pub const REPRO_BUNDLE_CAS_OWNER_KIND: &str = "incident_reproducer";
 /// Canonical `cas_pins.owner_kind` for stratified Pillar 4 shadow-corpus replay tapes.
 pub const SHADOW_CORPUS_CAS_OWNER_KIND: &str = "shadow_corpus";
+/// Canonical `cas_pins.owner_kind` for active `RFC-C2` stateful runtime twin skeletons/diffs.
+pub const CAS_OWNER_RUNTIME_TWIN: &str = "runtime_twin";
 /// Default TTL (`7 d`) for `cas_pins` entries owned by incident reproducer bundles.
 const REPRO_CAS_PIN_TTL_NS: i64 = 7 * 24 * 60 * 60 * 1_000_000_000;
 
@@ -15223,6 +15225,128 @@ impl KernelStore {
         )
         .map_err(|e| KernelError::Storage(format!("pin shadow corpus tape: {e}")))?;
         Ok(())
+    }
+
+    /// Pins a scrubbed `RFC-C2` runtime twin `CAS` digest (`owner_kind = "runtime_twin"`).
+    pub fn pin_runtime_twin_cas(
+        &self,
+        digest: [u8; 32],
+        twin_id: [u8; 16],
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO cas_pins (digest, owner_kind, owner_id, pinned_ns)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(digest, owner_kind, owner_id) DO UPDATE SET pinned_ns = excluded.pinned_ns",
+            params![
+                digest.as_slice(),
+                CAS_OWNER_RUNTIME_TWIN,
+                twin_id.as_slice(),
+                now_ns,
+            ],
+        )
+        .map_err(|e| KernelError::Storage(format!("pin_runtime_twin_cas: {e}")))?;
+        Ok(())
+    }
+
+    /// Removes all `cas_pins` entries owned by `twin_id` (`owner_kind = "runtime_twin"`).
+    pub fn unpin_runtime_twin_cas(&self, twin_id: [u8; 16]) -> Result<u32, KernelError> {
+        let conn = self.lock()?;
+        let deleted = conn
+            .execute(
+                "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+                params![CAS_OWNER_RUNTIME_TWIN, twin_id.as_slice()],
+            )
+            .map_err(|e| KernelError::Storage(format!("unpin_runtime_twin_cas: {e}")))?;
+        Ok(u32::try_from(deleted).unwrap_or(u32::MAX))
+    }
+
+    /// Enqueues a `"srx_twin_v1"` lifecycle audit entry into `audit_outbox`.
+    pub fn enqueue_twin_lifecycle_audit(
+        &self,
+        ext: &TwinExtV1,
+        actor: &str,
+        now_ns: i64,
+    ) -> Result<(), KernelError> {
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin twin audit tx: {e}")))?;
+        enqueue_twin_audit_tx(
+            &tx,
+            Uuid::now_v7(),
+            AuditCategory::PolicyDecision,
+            actor,
+            ext,
+            now_ns,
+        )?;
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit twin audit tx: {e}")))?;
+        Ok(())
+    }
+
+    /// Reaps dead `worktree_leases` rows tagged with `runtime-twin://<twin_id_hex>` and unpins
+    /// matching `cas_pins` rows (`owner_kind = "runtime_twin"`).
+    pub fn reap_stale_runtime_twin_leases<F>(
+        &self,
+        now_ns: i64,
+        mut live_start_time_ns: F,
+    ) -> Result<WorktreeReapReport, KernelError>
+    where
+        F: FnMut(u32) -> Option<u64>,
+    {
+        let active = self.list_active_worktree_leases()?;
+        let twin_prefix = srx_proto::RUNTIME_TWIN_LEASE_PREFIX;
+        let mut report = WorktreeReapReport {
+            inspected: 0,
+            reaped_lease_ids: Vec::new(),
+            reaped_paths: Vec::new(),
+        };
+        let mut to_reap: Vec<([u8; 16], String, Option<[u8; 16]>)> = Vec::new();
+        for lease in active {
+            let Some(rest) = lease.worktree_path.strip_prefix(twin_prefix) else {
+                continue;
+            };
+            report.inspected += 1;
+            if live_start_time_ns(lease.pid) != Some(lease.start_time_ns) {
+                let parsed_twin_id = Uuid::parse_str(rest.split('/').next().unwrap_or(rest))
+                    .ok()
+                    .map(|u| *u.as_bytes());
+                to_reap.push((lease.lease_id, lease.worktree_path, parsed_twin_id));
+            }
+        }
+        if to_reap.is_empty() {
+            return Ok(report);
+        }
+        let mut conn = self.lock()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| KernelError::Storage(format!("begin reap_stale_runtime_twin_leases: {e}")))?;
+        for (lease_id, worktree_path, twin_id_opt) in to_reap {
+            let updated = tx
+                .execute(
+                    "UPDATE worktree_leases
+                     SET released_ns = ?2
+                     WHERE lease_id = ?1 AND released_ns IS NULL",
+                    params![lease_id.as_slice(), now_ns],
+                )
+                .map_err(|e| KernelError::Storage(format!("reap runtime twin lease: {e}")))?;
+            if let Some(twin_id) = twin_id_opt {
+                tx.execute(
+                    "DELETE FROM cas_pins WHERE owner_kind = ?1 AND owner_id = ?2",
+                    params![CAS_OWNER_RUNTIME_TWIN, twin_id.as_slice()],
+                )
+                .map_err(|e| KernelError::Storage(format!("unpin stale twin cas: {e}")))?;
+            }
+            if updated > 0 {
+                report.reaped_lease_ids.push(lease_id);
+                report.reaped_paths.push(worktree_path);
+            }
+        }
+        tx.commit()
+            .map_err(|e| KernelError::Storage(format!("commit reap_stale_runtime_twin_leases: {e}")))?;
+        Ok(report)
     }
 }
 
