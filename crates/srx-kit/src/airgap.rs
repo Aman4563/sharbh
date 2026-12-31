@@ -457,10 +457,12 @@ impl ProximitySurfaceView {
             Some(_) => return None,
         };
         let sum = self.spool_control.checked_add(self.spool_bulk)?;
-        let effective_queued = self.spool_queued.max(sum);
+        if self.spool_queued < sum {
+            return None;
+        }
         Some(format!(
-            "[BLE:{label}] q={effective_queued} ctrl={} bulk={} tomb={}",
-            self.spool_control, self.spool_bulk, self.spool_tombstones
+            "[BLE:{label}] q={} ctrl={} bulk={} tomb={}",
+            self.spool_queued, self.spool_control, self.spool_bulk, self.spool_tombstones
         ))
     }
 
@@ -1047,6 +1049,8 @@ mod tests {
         mutated.spool_control = 3;
         mutated.spool_bulk = 4;
         mutated.spool_tombstones = 2;
+        assert_eq!(mutated.dtn_spool_summary(), None);
+        mutated.spool_queued = 7;
         assert_eq!(
             mutated.dtn_spool_summary().as_deref(),
             Some("[BLE:L2CAP] q=7 ctrl=3 bulk=4 tomb=2")
